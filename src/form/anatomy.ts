@@ -4,31 +4,58 @@
 // Each body part is an oval tube along a bone. Its radius changes along the length and differs
 // front, back and sideways, so chests, lats, biceps, quads and calves bulge where they should.
 // A point on a tube is found by `t` (0 = start joint, 1 = end joint) and an angle `phi` around
-// it: 0 = the part's front (chest, biceps, quads), 90 = its outer side, 180 = its back. Only the
-// side of each muscle facing the camera is drawn, so turning the camera shows the right ones.
+// it: 0 = the part's front (chest, biceps, quads, palm, top of the foot), 90 = its outer side,
+// 180 = its back. Only the side of each shape facing the camera is drawn, so turning the camera
+// shows the right muscles.
+//
+// Muscles come in their real parts (three shoulder heads, a six-pack, two calf heads...), each
+// with a comic-style ink stroke along its shadow side. Bony landmarks (collarbones, kneecaps,
+// spine, shoulder blades) are ink strokes only. Shorts cover the hips.
 import type { Muscle } from "./muscles";
-import { camera, dir, project, type Angles, type Body, type Joint, type Projected, type Root, type Vec } from "./skeleton";
+import { camera, dir, LEN, project, type Angles, type Body, type Joint, type Projected, type Root, type Vec } from "./skeleton";
 
 type P = Joint | Root;
 type Cam = ReturnType<typeof camera>;
-export type Kind = "torso" | "neck" | "ua" | "fa" | "hand" | "th" | "sh" | "foot";
+export type Kind = "torso" | "neck" | "ua" | "fa" | "hand" | "palm" | "finger" | "thumb" | "th" | "sh" | "foot";
 type Prof = (t: number) => number;
 
 const bump = (t: number, c: number, w: number) => Math.exp(-(((t - c) / w) ** 2));
 
-/** Half-widths seen from the side: [front, back]. */
-const SIDE: Record<Kind, [Prof, Prof]> = {
-  torso: [(t) => 10 - 1.8 * bump(t, 0.36, 0.22) + 3.4 * bump(t, 0.8, 0.17), (t) => 10.4 - 1.2 * bump(t, 0.3, 0.2) + 2.6 * bump(t, 0.74, 0.2)],
-  neck: [() => 4.9, () => 5.2],
-  ua: [(t) => 4 + 1.7 * bump(t, 0.58, 0.22) + 2.3 * bump(t, 0.02, 0.14), (t) => 4 + 2 * bump(t, 0.45, 0.25) + 2.3 * bump(t, 0.02, 0.14)],
-  fa: [(t) => 3.1 + 1.7 * bump(t, 0.24, 0.24) - 0.5 * t, (t) => 3.1 + 1.4 * bump(t, 0.24, 0.24) - 0.5 * t],
-  hand: [(t) => 2.3 + 0.6 * bump(t, 0.45, 0.3) - 0.8 * t, (t) => 2.1 + 0.3 * bump(t, 0.45, 0.3) - 0.7 * t],
-  th: [(t) => 6.4 - 1.8 * t + 2.1 * bump(t, 0.45, 0.25), (t) => 6.4 - 1.8 * t + 3.2 * bump(t, 0.04, 0.15) + 1.4 * bump(t, 0.45, 0.25)],
-  sh: [(t) => 3.7 - 0.9 * t, (t) => 3.4 - 0.9 * t + 2.7 * bump(t, 0.3, 0.18)],
-  foot: [(t) => 2.8 - 1.1 * t, (t) => 2.5 - 0.7 * t],
+/** Half-widths: [front, back, sideways]. */
+const SHAPE: Record<Kind, [Prof, Prof, Prof]> = {
+  torso: [
+    (t) => 10 - 1.8 * bump(t, 0.36, 0.22) + 3.4 * bump(t, 0.8, 0.17),
+    (t) => 10.4 - 1.2 * bump(t, 0.3, 0.2) + 2.6 * bump(t, 0.74, 0.2),
+    (t) => 13.5 - 2.6 * bump(t, 0.35, 0.22) + 6 * bump(t, 0.86, 0.22),
+  ],
+  neck: [() => 4.7, () => 5.4, () => 5.4],
+  ua: [
+    (t) => 4 + 1.8 * bump(t, 0.6, 0.2) + 2.3 * bump(t, 0.03, 0.14),
+    (t) => 4 + 2 * bump(t, 0.42, 0.25) + 2.3 * bump(t, 0.03, 0.14),
+    (t) => 4.2 + 0.9 * bump(t, 0.5, 0.3) + 2.6 * bump(t, 0.05, 0.16),
+  ],
+  fa: [
+    (t) => 3.1 + 1.6 * bump(t, 0.22, 0.24) - 0.6 * t,
+    (t) => 3 + 1.3 * bump(t, 0.22, 0.24) - 0.5 * t,
+    (t) => 3.4 + 1.8 * bump(t, 0.18, 0.22) - 0.9 * t,
+  ],
+  hand: [(t) => 1.7 - 0.5 * t, (t) => 1.6 - 0.4 * t, (t) => 3.5 + 0.4 * bump(t, 0.35, 0.3) - 0.9 * t],
+  thumb: [(t) => 1.4 - 0.3 * t, (t) => 1.4 - 0.3 * t, (t) => 1.4 - 0.3 * t],
+  // A hand closed round a bar: the palm, then the four fingers together, curled.
+  palm: [(t) => 1.8 - 0.2 * t, (t) => 1.7 - 0.2 * t, (t) => 3.5 + 0.3 * t],
+  finger: [(t) => 1.35 - 0.35 * t, (t) => 1.25 - 0.3 * t, (t) => 3.6 - 0.5 * t],
+  th: [
+    (t) => 6.4 - 1.8 * t + 2.1 * bump(t, 0.45, 0.25),
+    (t) => 6.4 - 1.8 * t + 3.2 * bump(t, 0.04, 0.15) + 1.4 * bump(t, 0.45, 0.25),
+    (t) => 6.8 - 2.2 * t + 1.6 * bump(t, 0.3, 0.3),
+  ],
+  sh: [
+    (t) => 3.6 - 0.9 * t,
+    (t) => 3.4 - 0.9 * t + 2.7 * bump(t, 0.3, 0.18),
+    (t) => 3.7 - 1.1 * t + 1.2 * bump(t, 0.3, 0.2),
+  ],
+  foot: [(t) => 2.6 - 1.2 * t, (t) => 1.9 - 0.6 * t, (t) => 3 + 1 * bump(t, 0.75, 0.3) - 0.6 * t],
 };
-/** Torso half-width seen from the front: narrow waist, wide back and shoulders. */
-const TORSO_FRONT: Prof = (t) => 13.5 - 2.4 * bump(t, 0.35, 0.22) + 6 * bump(t, 0.86, 0.22);
 
 /** Round joints that smooth where parts meet. */
 const JOINT_R: Partial<Record<P, number>> = {
@@ -37,36 +64,93 @@ const JOINT_R: Partial<Record<P, number>> = {
 };
 
 export interface RegionDef {
-  muscle: Muscle;
+  /** The muscle this shape lights up for; none for a landmark (bone, joint) drawn in ink only. */
+  muscle?: Muscle;
   kind: Kind;
   t: [number, number];
   /** Angles around the part, in degrees: 0 front, 90 outer side, 180 back (may run past 180). */
   phi: [number, number];
-  /** Six-pack lines. */
-  abs?: boolean;
+  /** How rounded the ends are: 0.6 a lens (default), small values a block. */
+  round?: number;
+  /** Where the shape is fullest along its length: below 1 nearer the start, above 1 nearer the end. */
+  skew?: number;
+  /** "line": a single ink line (constant t across, or constant phi along). "outline": the whole edge in ink. */
+  ink?: "line" | "outline";
+  /** Moves with the shoulder blades: a blade itself, or the muscle between the two. */
+  scap?: "blade" | "between";
+}
+
+/** Slide a shoulder-blade shape round the ribs and up or down to match the pose. */
+function withScap(r: RegionDef, a: Angles): RegionDef {
+  if (!r.scap) return r;
+  const out = 24 * a.pro; // forward: blades slide away from the spine, round the ribs
+  const dt = 0.05 * a.up;
+  const t: [number, number] = [r.t[0] + dt, r.t[1] + dt];
+  if (r.scap === "between") return { ...r, t, phi: [r.phi[0] - Math.max(0, out) * 0.6, r.phi[1] + Math.max(0, out) * 0.6] };
+  const sgn = r.phi[0] >= 0 ? 1 : -1;
+  return { ...r, t, phi: [r.phi[0] - sgn * out, r.phi[1] - sgn * out] };
 }
 
 const pair = (r: RegionDef): RegionDef[] => [r, { ...r, phi: [-r.phi[1], -r.phi[0]] }];
+const ABS_ROWS: [number, number][] = [[0.45, 0.57], [0.32, 0.43], [0.19, 0.3]];
 
 const REGIONS: RegionDef[] = [
-  ...pair({ muscle: "chest", kind: "torso", t: [0.64, 0.97], phi: [6, 78] }),
-  { muscle: "core", kind: "torso", t: [0.1, 0.6], phi: [-46, 46], abs: true },
-  ...pair({ muscle: "obliques", kind: "torso", t: [0.12, 0.62], phi: [42, 104] }),
-  ...pair({ muscle: "back", kind: "torso", t: [0.47, 0.98], phi: [100, 174] }),
-  ...pair({ muscle: "lowerBack", kind: "torso", t: [0.04, 0.46], phi: [146, 178] }),
-  { muscle: "shoulders", kind: "ua", t: [-0.06, 0.36], phi: [-180, 180] },
-  { muscle: "biceps", kind: "ua", t: [0.32, 0.92], phi: [-55, 55] },
-  { muscle: "triceps", kind: "ua", t: [0.2, 0.94], phi: [125, 235] },
-  { muscle: "forearms", kind: "fa", t: [0.02, 0.68], phi: [-180, 180] },
-  { muscle: "glutes", kind: "th", t: [-0.06, 0.3], phi: [95, 265] },
-  { muscle: "hipFlexors", kind: "th", t: [-0.04, 0.3], phi: [-60, 60] },
-  { muscle: "quads", kind: "th", t: [0.27, 0.95], phi: [-85, 85] },
-  { muscle: "hamstrings", kind: "th", t: [0.3, 0.93], phi: [120, 240] },
-  { muscle: "calves", kind: "sh", t: [0.05, 0.6], phi: [100, 260] },
+  // Torso, front.
+  ...pair({ muscle: "chest", kind: "torso", t: [0.66, 0.96], phi: [4, 80], round: 0.45, skew: 1.3 }),
+  ...ABS_ROWS.flatMap((t) => pair({ muscle: "core", kind: "torso", t, phi: [3, 36], round: 0.22, ink: "outline" })),
+  { muscle: "core", kind: "torso", t: [0.04, 0.17], phi: [-30, 30], round: 0.4, ink: "outline" },
+  ...pair({ muscle: "obliques", kind: "torso", t: [0.08, 0.5], phi: [42, 98], skew: 0.8 }),
+  ...[[0.57, 0.62], [0.64, 0.69], [0.71, 0.76]].flatMap((t) => pair({ muscle: "serratus", kind: "torso", t: t as [number, number], phi: [56, 86], round: 0.5 })),
+  ...pair({ kind: "torso", t: [0.975, 0.975], phi: [10, 78], ink: "line" }), // collarbones
+  { kind: "torso", t: [0.27, 0.29], phi: [-4, 4], ink: "outline" }, // navel
+  // Torso, back.
+  // The lats wrap round the side of the ribs: from the front they show as "wings" under the arms.
+  ...pair({ muscle: "lats", kind: "torso", t: [0.42, 0.92], phi: [72, 166], skew: 1.3 }),
+  { muscle: "traps", kind: "torso", t: [0.82, 1.04], phi: [128, 232], round: 0.5 }, // upper traps
+  { muscle: "traps", kind: "torso", t: [0.6, 0.86], phi: [160, 200], round: 0.4, scap: "between" }, // between the shoulder blades
+  ...pair({ muscle: "lowerBack", kind: "torso", t: [0.05, 0.42], phi: [150, 177], round: 0.4 }),
+  ...pair({ kind: "torso", t: [0.62, 0.9], phi: [120, 160], round: 0.5, ink: "outline", scap: "blade" }), // shoulder blades
+  { kind: "torso", t: [0.06, 0.96], phi: [180, 180], ink: "line" }, // spine
+  // Neck: traps running up the back of it.
+  // Upper traps slope from the neck to the shoulders, so they show from the front too.
+  { muscle: "traps", kind: "neck", t: [-0.05, 0.6], phi: [78, 282], skew: 0.7 },
+  ...pair({ kind: "neck", t: [0.05, 0.9], phi: [40, 40], ink: "line" }),
+  // Upper arm.
+  { muscle: "frontDelts", kind: "ua", t: [-0.1, 0.4], phi: [-40, 45], skew: 0.8 },
+  { muscle: "sideDelts", kind: "ua", t: [-0.12, 0.42], phi: [45, 125], skew: 0.8 },
+  { muscle: "rearDelts", kind: "ua", t: [-0.1, 0.38], phi: [125, 205], skew: 0.8 },
+  { muscle: "biceps", kind: "ua", t: [0.32, 0.92], phi: [-52, 42], skew: 1.15 },
+  { muscle: "triceps", kind: "ua", t: [0.16, 0.72], phi: [108, 172] },
+  { muscle: "triceps", kind: "ua", t: [0.22, 0.86], phi: [172, 245] },
+  // Forearm.
+  { kind: "fa", t: [-0.08, 0.06], phi: [160, 200], ink: "outline" }, // elbow point
+  { muscle: "forearms", kind: "fa", t: [0.02, 0.7], phi: [-95, 25], skew: 0.7 },
+  { muscle: "forearms", kind: "fa", t: [-0.05, 0.55], phi: [25, 100], skew: 0.7 },
+  { muscle: "forearms", kind: "fa", t: [0.04, 0.65], phi: [100, 255], skew: 0.7 },
+  // Hand: knuckle and finger lines on both faces.
+  ...[-28, 0, 28, 152, 180, 208].map((p): RegionDef => ({ kind: "hand", t: [0.55, 0.98], phi: [p, p], ink: "line" })),
+  // Thigh.
+  { muscle: "glutes", kind: "th", t: [-0.12, 0.08], phi: [55, 110], round: 0.5 },
+  { muscle: "glutes", kind: "th", t: [-0.1, 0.27], phi: [100, 265], round: 0.45 },
+  { muscle: "hipFlexors", kind: "th", t: [-0.04, 0.28], phi: [-55, 40], skew: 0.8 },
+  { muscle: "quads", kind: "th", t: [0.22, 0.88], phi: [-28, 30] },
+  { muscle: "quads", kind: "th", t: [0.16, 0.86], phi: [30, 112] },
+  { muscle: "quads", kind: "th", t: [0.56, 0.96], phi: [-82, -24], round: 0.45, skew: 1.6 },
+  { muscle: "hamstrings", kind: "th", t: [0.26, 0.9], phi: [112, 180] },
+  { muscle: "hamstrings", kind: "th", t: [0.3, 0.9], phi: [180, 248] },
+  // Lower leg.
+  { kind: "sh", t: [-0.12, 0.1], phi: [-38, 38], round: 0.5, ink: "outline" }, // kneecap
+  { kind: "sh", t: [0.12, 0.88], phi: [4, 4], ink: "line" }, // shin bone
+  { muscle: "calves", kind: "sh", t: [0.42, 0.76], phi: [92, 268], round: 0.7 },
+  { muscle: "calves", kind: "sh", t: [0.03, 0.5], phi: [95, 182], skew: 0.85 },
+  { muscle: "calves", kind: "sh", t: [0.02, 0.56], phi: [178, 265], skew: 0.85 },
+  { kind: "sh", t: [0.9, 0.98], phi: [72, 108], ink: "outline" }, // ankle bone
+  // Foot: toe lines on top.
+  ...[-38, -14, 14, 38].map((p): RegionDef => ({ kind: "foot", t: [0.8, 0.99], phi: [p, p], ink: "line" })),
 ];
 
 /** Every muscle has a shape somewhere on the body (whether it shows depends on the angle). */
-export const regionsFor = (_wide = false) => REGIONS;
+export const regionsFor = (_wide = false) => REGIONS.filter((r) => r.muscle);
 
 interface PartDef {
   kind: Kind;
@@ -103,11 +187,18 @@ const GROUPS: { key: string; group: "torso" | "arm" | "leg"; parts: PartDef[]; j
   { key: "leg2", group: "leg", parts: leg("h2", "knee2", "ankle2", "toe2", "th2", "sh2", "foot2"), joints: ["h2", "knee2", "ankle2"] },
 ];
 
+/** Shorts: where they sit on the torso and thighs. */
+const SHORTS: Partial<Record<Kind, [number, number]>> = { torso: [-0.06, 0.13], th: [-0.14, 0.34] };
+
 export interface Region {
-  muscle: Muscle;
+  /** Undefined for a landmark. */
+  muscle?: Muscle;
+  /** The closed shape (empty for a line). */
   d: string;
-  /** Fibre lines (or six-pack lines) inside the region. */
+  /** Fibre lines inside the shape, for when it is lit. */
   lines: string[];
+  /** Ink strokes for when it is not lit: its shadow-side edge, or its outline. */
+  ink: string[];
 }
 
 export interface Group {
@@ -118,6 +209,9 @@ export interface Group {
   /** Closed outlines that together make this group's silhouette. */
   shapes: string[];
   regions: Region[];
+  /** Shorts over the hips and thighs, with a hem line. */
+  shorts: string[];
+  hem: string[];
   /** The side of each part turned away from the light. */
   shade: string[];
   /** The bit of each part catching the light. */
@@ -136,6 +230,7 @@ const N = 14;
 const RAD = Math.PI / 180;
 
 type V3 = [number, number, number];
+const add3 = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const sub3 = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot3 = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const len3 = (a: V3) => Math.sqrt(dot3(a, a));
@@ -144,183 +239,318 @@ const norm3 = (a: V3): V3 => {
   return [a[0] / l, a[1] / l, a[2] / l];
 };
 const cross3 = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const LIGHT: V3 = norm3([-0.4, -0.7, 0.6]);
 
-/** One part as a tube on screen: where its middle line is, and how far its surface sits from it. */
-function tube(body: Body, P: Projected, cam: Cam, part: PartDef, wide: boolean) {
-  const p3 = (j: P): V3 => [body[j][0], body[j][1], body.z[j]];
-  const A3 = p3(part.a);
-  const B3 = p3(part.b);
-  const side = dir(part.angle(body.angles));
-  let u = sub3(B3, A3);
-  u = len3(u) < 0.01 ? [side[0], side[1], 0] : norm3(u);
-  const fv = dir(part.angle(body.angles) + part.turn);
-  let F: V3 = wide ? [0, 0, 1] : [fv[0], fv[1], 0];
-  F = sub3(F, u.map((x) => x * dot3(F, u)) as V3);
-  if (len3(F) < 0.05) F = [0, 0, 1];
-  F = norm3(F);
-  let L = norm3(cross3(u, F));
-  if (L[2] < 0 || (L[2] === 0 && L[0] < 0)) L = [-L[0], -L[1], -L[2]];
+interface Surf {
+  /** Screen offset across the part, and along it. */
+  off: number;
+  along: number;
+  /** Above 0: this bit faces the camera. */
+  facing: number;
+  /** -1 in full shadow to 1 in full light. */
+  lit: number;
+}
+type Tube = ReturnType<typeof tube>;
 
-  const A = P[part.a];
-  const B = P[part.b];
-  let d: Vec = [B[0] - A[0], B[1] - A[1]];
-  let len = Math.hypot(d[0], d[1]);
-  if (len < 0.5) {
-    // Pointing at the camera: use the part's front, on screen, to set the sideways direction.
-    const c = cam(F[0], F[1], F[2]);
-    d = [-c[1], c[0]];
-    len = Math.hypot(d[0], d[1]) || 1;
+/** One part as a tube on screen, from 3D end points and a hint of which way its front faces. */
+function tube(cam: Cam, A3: V3, B3: V3, front: V3, kind: Kind, wide: boolean, via?: { p: V3; t: number }) {
+  // The middle line: straight, or a smooth curve through `via` (the spine bending at the ribs).
+  let ctrl: V3 | undefined;
+  if (via) {
+    const k = via.t;
+    const a = (1 - k) ** 2;
+    const c = k * k;
+    const m = 2 * k * (1 - k);
+    ctrl = [0, 1, 2].map((i) => (via.p[i] - a * A3[i] - c * B3[i]) / m) as V3;
   }
-  const n: Vec = [-d[1] / len, d[0] / len];
-  const Fc = cam(F[0], F[1], F[2]);
-  const Lc = cam(L[0], L[1], L[2]);
-  const fN = Fc[0] * n[0] + Fc[1] * n[1];
-  const lN = Lc[0] * n[0] + Lc[1] * n[1];
+  const path = (t: number): V3 =>
+    ctrl
+      ? ([0, 1, 2].map((i) => (1 - t) ** 2 * A3[i] + 2 * t * (1 - t) * ctrl![i] + t * t * B3[i]) as V3)
+      : ([0, 1, 2].map((i) => A3[i] + (B3[i] - A3[i]) * t) as V3);
+  const straight = sub3(B3, A3);
+  // A part with no length (it shouldn't happen) runs at right angles to its front.
+  const u0: V3 = len3(straight) < 0.01 ? norm3([front[1], -front[0], 0]) : norm3(straight);
 
-  const [pf, pb] = SIDE[part.kind];
-  const lat: Prof = part.kind === "torso" ? TORSO_FRONT : (t) => (pf(t) + pb(t)) / 2;
+  const frames = new Map<number, ReturnType<typeof frameAt>>();
+  function frameAt(t: number) {
+    let u = ctrl ? sub3(path(Math.min(1, t + 0.01)), path(Math.max(0, t - 0.01))) : u0;
+    u = len3(u) < 1e-4 ? u0 : norm3(u);
+    let F: V3 = wide ? [0, 0, 1] : front;
+    F = sub3(F, u.map((x) => x * dot3(F, u)) as V3);
+    if (len3(F) < 0.05) F = Math.abs(u[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1];
+    F = norm3(F);
+    let L = norm3(cross3(u, F));
+    if (L[2] < 0 || (L[2] === 0 && L[0] < 0)) L = [-L[0], -L[1], -L[2]];
+    const uc = cam(...u);
+    let d: Vec = [uc[0], uc[1]];
+    let len = Math.hypot(d[0], d[1]);
+    if (len < 0.05) {
+      // Pointing at the camera: use the part's front, on screen, to set the sideways direction.
+      const c = cam(...F);
+      d = [-c[1], c[0]];
+      len = Math.hypot(d[0], d[1]) || 1;
+    }
+    const along: Vec = [d[0] / len, d[1] / len];
+    const n: Vec = [-along[1], along[0]];
+    const Fc = cam(...F);
+    const Lc = cam(...L);
+    return {
+      u, F, L, Fc, Lc, n, along,
+      fN: Fc[0] * n[0] + Fc[1] * n[1],
+      lN: Lc[0] * n[0] + Lc[1] * n[1],
+      fA: Fc[0] * along[0] + Fc[1] * along[1],
+      lA: Lc[0] * along[0] + Lc[1] * along[1],
+    };
+  }
   const clamp = (t: number) => Math.max(0, Math.min(1, t));
-  /** Screen offset of the surface at (t, phi), and whether that bit faces the camera. */
-  const surf = (t: number, phi: number) => {
+  const frame = (t: number) => {
+    const key = Math.round(clamp(t) * 400);
+    let f = frames.get(key);
+    if (!f) frames.set(key, (f = frameAt(key / 400)));
+    return f;
+  };
+
+  const [pf, pbk, lat] = SHAPE[kind];
+  const surf = (t: number, phi: number): Surf => {
     const tc = clamp(t);
+    const { Fc, Lc, fN, lN, fA, lA } = frame(tc);
     const c = Math.cos(phi * RAD);
     const s = Math.sin(phi * RAD);
-    const rf = c >= 0 ? pf(tc) : pb(tc);
+    const rf = c >= 0 ? pf(tc) : pbk(tc);
     const rl = lat(tc);
-    const off = fN * c * rf + lN * s * rl;
     const nx = Fc[0] * (c / rf) + Lc[0] * (s / rl);
     const ny = Fc[1] * (c / rf) + Lc[1] * (s / rl);
     const facing = Fc[2] * (c / rf) + Lc[2] * (s / rl);
     const nl = Math.hypot(nx, ny, facing) || 1;
     // Light comes from above, a little to the left and from the front.
     const lit = (nx * LIGHT[0] + ny * LIGHT[1] + facing * LIGHT[2]) / nl;
-    return { off, facing, lit };
+    return { off: fN * c * rf + lN * s * rl, along: fA * c * rf + lA * s * rl, facing, lit };
   };
-  const mid = (t: number): Vec => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t];
-  const at = (t: number, off: number): Vec => {
-    const m = mid(t);
-    return [m[0] + n[0] * off, m[1] + n[1] * off];
+  const at = (t: number, off: number, al = 0): Vec => {
+    const { n, along } = frame(t);
+    const c = cam(...path(t));
+    return [c[0] + n[0] * off + along[0] * al, c[1] + n[1] * off + along[1] * al];
   };
-  return { surf, at };
+  const f0 = frame(0);
+  return { surf, at, u: f0.u, F: f0.F, L: f0.L, A3, B3 };
 }
 
-const PHI_ALL = Array.from({ length: 36 }, (_, i) => i * 10);
-const LIGHT: V3 = norm3([-0.4, -0.7, 0.6]);
+/** The visible extremes of a tube at one point along it, over a range of angles. */
+function extremes(tb: Tube, t: number, phi0: number, phi1: number, step: number, keep: (q: Surf) => boolean = () => true) {
+  let lo: Surf | undefined;
+  let hi: Surf | undefined;
+  const steps = Math.max(2, Math.round((phi1 - phi0) / step));
+  for (let k = 0; k <= steps; k++) {
+    const q = tb.surf(t, phi0 + ((phi1 - phi0) * k) / steps);
+    if (q.facing < 0.002 || !keep(q)) continue;
+    if (!lo || q.off < lo.off) lo = q;
+    if (!hi || q.off > hi.off) hi = q;
+  }
+  return lo && hi && hi.off - lo.off > 0.3 ? { lo, hi } : undefined;
+}
 
-/** The visible part of a tube where `keep` holds, as one band along its length. */
-function band(tb: ReturnType<typeof tube>, keep: (lit: number) => boolean): string | undefined {
+/** The whole outline of a tube between two points along it. */
+function silhouette(tb: Tube, t0 = 0, t1 = 1): { d: string; low: Vec[]; high: Vec[] } {
+  const high: Vec[] = [];
+  const low: Vec[] = [];
+  for (let i = 0; i <= N; i++) {
+    const t = t0 + ((t1 - t0) * i) / N;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let phi = 0; phi < 360; phi += 10) {
+      const { off } = tb.surf(t, phi);
+      lo = Math.min(lo, off);
+      hi = Math.max(hi, off);
+    }
+    high.push(tb.at(t, hi));
+    low.push(tb.at(t, lo));
+  }
+  return { d: pathOf([...high, ...[...low].reverse()]), low, high };
+}
+
+/** The visible part of a tube where the light test holds, as one band along its length. */
+function band(tb: Tube, keep: (lit: number) => boolean): string | undefined {
   const top: Vec[] = [];
   const bottom: Vec[] = [];
   for (let i = 0; i <= N; i++) {
     const t = i / N;
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (let phi = 0; phi < 360; phi += 6) {
-      const q = tb.surf(t, phi);
-      if (q.facing < 0.002 || !keep(q.lit)) continue;
-      lo = Math.min(lo, q.off);
-      hi = Math.max(hi, q.off);
-    }
-    if (hi - lo < 0.3) {
+    const e = extremes(tb, t, 0, 360, 6, (q) => keep(q.lit));
+    if (!e) {
       if (top.length) break;
       continue;
     }
-    top.push(tb.at(t, hi));
-    bottom.push(tb.at(t, lo));
+    top.push(tb.at(t, e.hi.off, e.hi.along));
+    bottom.push(tb.at(t, e.lo.off, e.lo.along));
   }
   return top.length > 1 ? pathOf([...top, ...bottom.reverse()]) : undefined;
 }
 
-function regionPath(tb: ReturnType<typeof tube>, r: RegionDef): Region | undefined {
+/** A single ink line: across the part at one point along it, or along it at one angle. */
+function inkLine(tb: Tube, r: RegionDef): string[] {
+  const runs: Vec[][] = [[]];
+  const push = (q: Surf, t: number) => {
+    if (q.facing < 0.05) {
+      if (runs[runs.length - 1].length) runs.push([]);
+      return;
+    }
+    runs[runs.length - 1].push(tb.at(t, q.off, q.along));
+  };
+  if (r.t[0] === r.t[1]) {
+    for (let k = 0; k <= 12; k++) push(tb.surf(r.t[0], r.phi[0] + ((r.phi[1] - r.phi[0]) * k) / 12), r.t[0]);
+  } else {
+    for (let k = 0; k <= 12; k++) {
+      const t = r.t[0] + ((r.t[1] - r.t[0]) * k) / 12;
+      push(tb.surf(t, r.phi[0]), t);
+    }
+  }
+  return runs.filter((run) => run.length > 1).map((run) => pathOf(run, false));
+}
+
+function regionPath(tb: Tube, r: RegionDef): Region | undefined {
+  if (r.ink === "line") {
+    const ink = inkLine(tb, r);
+    return ink.length ? { muscle: r.muscle, d: "", lines: [], ink } : undefined;
+  }
   const [t0, t1] = r.t;
-  const span: { u: number; lo: number; hi: number }[] = [];
+  const span: { u: number; lo: Surf; hi: Surf }[] = [];
   for (let i = 0; i <= N; i++) {
     const u = i / N;
-    const t = t0 + (t1 - t0) * u;
-    let lo = Infinity;
-    let hi = -Infinity;
-    const steps = Math.max(2, Math.round((r.phi[1] - r.phi[0]) / 6));
-    for (let k = 0; k <= steps; k++) {
-      const { off, facing } = tb.surf(t, r.phi[0] + ((r.phi[1] - r.phi[0]) * k) / steps);
-      if (facing < 0.002) continue;
-      lo = Math.min(lo, off);
-      hi = Math.max(hi, off);
-    }
-    if (hi - lo > 0.5) span.push({ u, lo, hi });
+    const e = extremes(tb, t0 + (t1 - t0) * u, r.phi[0], r.phi[1], 6);
+    if (e && e.hi.off - e.lo.off > 0.5) span.push({ u, ...e });
   }
   if (span.length < 3) return undefined;
   const u0 = span[0].u;
   const u1 = span[span.length - 1].u;
-  const top: Vec[] = [];
-  const bottom: Vec[] = [];
+  const round = r.round ?? 0.6;
+  const skew = r.skew ?? 1;
+  let litLo = 0;
+  let litHi = 0;
   const shaped = span.map(({ u, lo, hi }) => {
-    const k = (u - u0) / (u1 - u0 || 1);
-    const kk = Math.min(1, Math.max(0, k));
-    const taper = Math.pow(Math.sin(Math.PI * Math.pow(kk, 0.85)), 0.6);
-    const m = (lo + hi) / 2;
-    const h = ((hi - lo) / 2) * Math.max(0.12, taper) * 0.94;
-    return { t: t0 + (t1 - t0) * u, lo: m - h, hi: m + h };
+    const k = Math.min(1, Math.max(0, (u - u0) / (u1 - u0 || 1)));
+    const taper = Math.pow(Math.sin(Math.PI * Math.pow(k, skew)), round);
+    const h = Math.max(0.1, taper) * 0.94;
+    const m = (lo.off + hi.off) / 2;
+    const ma = (lo.along + hi.along) / 2;
+    litLo += lo.lit;
+    litHi += hi.lit;
+    return {
+      t: t0 + (t1 - t0) * u,
+      lo: m + (lo.off - m) * h,
+      hi: m + (hi.off - m) * h,
+      loA: ma + (lo.along - ma) * h,
+      hiA: ma + (hi.along - ma) * h,
+    };
   });
-  for (const s of shaped) {
-    top.push(tb.at(s.t, s.hi));
-    bottom.push(tb.at(s.t, s.lo));
-  }
+  const top = shaped.map((s) => tb.at(s.t, s.hi, s.hiA));
+  const bottom = shaped.map((s) => tb.at(s.t, s.lo, s.loA));
+  const d = pathOf([...top, ...[...bottom].reverse()]);
   const lines: string[] = [];
   const inner = shaped.slice(2, -2);
-  if (r.abs) {
-    for (const k of [0.3, 0.55, 0.8]) {
-      const s = shaped[Math.round(k * (shaped.length - 1))];
-      const w = (s.hi - s.lo) * 0.42;
-      const m = (s.hi + s.lo) / 2;
-      lines.push(pathOf([tb.at(s.t, m - w), tb.at(s.t, m + w)], false));
-    }
-    if (inner.length > 1) lines.push(pathOf(inner.map((s) => tb.at(s.t, (s.hi + s.lo) / 2)), false));
-  } else if (inner.length > 1) {
-    for (const k of [0.2, 0.4, 0.6, 0.8]) lines.push(pathOf(inner.map((s) => tb.at(s.t, s.lo + (s.hi - s.lo) * k)), false));
+  if (inner.length > 1 && r.ink !== "outline") {
+    for (const k of [0.2, 0.4, 0.6, 0.8]) lines.push(pathOf(inner.map((s) => tb.at(s.t, s.lo + (s.hi - s.lo) * k, s.loA + (s.hiA - s.loA) * k)), false));
   }
-  return { muscle: r.muscle, d: pathOf([...top, ...bottom.reverse()]), lines };
+  // Comic-style definition: one stroke down the shadow side, short of the ends.
+  const edge = (litLo < litHi ? bottom : top).slice(1, -1);
+  const ink = r.ink === "outline" ? [d] : edge.length > 1 ? [pathOf(edge, false)] : [];
+  return { muscle: r.muscle, d, lines, ink };
 }
 
 /** The body's outline and muscle shapes, grouped and sorted back to front for drawing. */
-export function anatomy(body: Body, yaw = 0, pitch = 0, wide = false): Anatomy {
+/** Something round a hand can close on (a bar, a parallette), seen from the side: its centre and radius. */
+export interface Grip { x: number; y: number; r: number }
+
+const rot2 = (v: Vec, deg: number): Vec => {
+  const c = Math.cos(deg * RAD);
+  const s = Math.sin(deg * RAD);
+  return [v[0] * c - v[1] * s, v[0] * s + v[1] * c];
+};
+
+export function anatomy(body: Body, yaw = 0, pitch = 0, wide = false, grips: Grip[] = []): Anatomy {
   const P = project(body, yaw, pitch);
   const cam = camera(yaw, pitch);
+  const p3 = (j: P): V3 => [body[j][0], body[j][1], body.z[j]];
   const groups: Group[] = GROUPS.map((g) => {
     const shapes: string[] = [];
     const regions: Region[] = [];
+    const shorts: string[] = [];
+    const hem: string[] = [];
     const shade: string[] = [];
     const shine: string[] = [];
-    for (const part of g.parts) {
-      const tb = tube(body, P, cam, part, wide);
-      const front: Vec[] = [];
-      const back: Vec[] = [];
-      for (let i = 0; i <= N; i++) {
-        const t = i / N;
-        let lo = Infinity;
-        let hi = -Infinity;
-        for (const phi of PHI_ALL) {
-          const { off } = tb.surf(t, phi);
-          lo = Math.min(lo, off);
-          hi = Math.max(hi, off);
-        }
-        front.push(tb.at(t, hi));
-        back.push(tb.at(t, lo));
-      }
-      shapes.push(pathOf([...front, ...back.reverse()]));
+    const add = (tb: Tube, kind: Kind) => {
+      const A = body.angles;
+      shapes.push(silhouette(tb).d);
       const sh = band(tb, (l) => l < -0.12);
       if (sh) shade.push(sh);
       const hl = band(tb, (l) => l > 0.82);
       if (hl) shine.push(hl);
       for (const r of REGIONS) {
-        if (r.kind !== part.kind) continue;
-        const reg = regionPath(tb, r);
+        if (r.kind !== kind) continue;
+        const reg = regionPath(tb, withScap(r, A));
         if (reg) regions.push(reg);
+      }
+      const cover = SHORTS[kind];
+      if (cover) {
+        const s = silhouette(tb, cover[0], cover[1]);
+        shorts.push(s.d);
+        hem.push(pathOf([s.high[N], s.low[N]], false));
+      }
+    };
+    for (const part of g.parts) {
+      const fv = dir(part.angle(body.angles) + part.turn);
+      const via = part.kind === "torso" ? { p: p3("chest"), t: LEN.lowBack / LEN.torso } : undefined;
+      const tb = tube(cam, p3(part.a), p3(part.b), [fv[0], fv[1], 0], part.kind, wide, via);
+      if (part.kind === "hand") {
+        const w: Vec = [body[part.a][0], body[part.a][1]];
+        const gp = wide ? undefined : grips.find((q) => Math.hypot(w[0] - q.x, w[1] - q.y) < q.r + 8);
+        if (gp) {
+          // Closed round the bar: the palm on the near side, fingers over the top and down the
+          // far side, the thumb round the other way to meet them. (The back of the hand faces F.)
+          const z = tb.A3[2];
+          const c: Vec = [gp.x, gp.y];
+          const R = gp.r + 2.5; // finger thickness plus its ink line, so the bar shows inside the fist
+          const fl = Math.hypot(tb.F[0], tb.F[1]) || 1;
+          const back: Vec = [tb.F[0] / fl, tb.F[1] / fl];
+          const toBar: Vec = [c[0] - w[0], c[1] - w[1]];
+          const sgn = back[0] * toBar[1] - back[1] * toBar[0] >= 0 ? 1 : -1;
+          const on = (deg: number, k = 1): V3 => {
+            const v = rot2(back, sgn * deg);
+            return [c[0] + v[0] * R * k, c[1] + v[1] * R * k, z];
+          };
+          const out = (deg: number): V3 => {
+            const v = rot2(back, sgn * deg);
+            return [v[0], v[1], 0];
+          };
+          const knuckle = on(-10);
+          add(tube(cam, tb.A3, knuckle, tb.F, "palm", wide), "palm");
+          add(tube(cam, knuckle, on(80), out(35), "finger", wide, { p: on(35, 1.04), t: 0.5 }), "finger");
+          add(tube(cam, on(80), on(140), out(110), "finger", wide, { p: on(110, 1.04), t: 0.5 }), "finger");
+          for (const d of [-10, 80]) {
+            const q = cam(...on(d));
+            shapes.push(circle([q[0], q[1]], 1.45));
+          }
+          const root = add3(add3(tb.A3, tb.u, 1.5), tb.L, -2.4);
+          add(tube(cam, root, on(-150, 1.05), out(-110), "thumb", wide, { p: on(-95, 1.08), t: 0.5 }), "thumb");
+          continue;
+        }
+      }
+      add(tb, part.kind);
+      if (part.kind === "hand") {
+        // A thumb from the inner edge of the palm, angled forward the way a grip closes.
+        const root = add3(add3(tb.A3, tb.u, 2), tb.L, -2.6);
+        const tip = add3(root, norm3(add3(tb.u, tb.F, 0.8)), 5.5);
+        add(tube(cam, root, tip, tb.F, "thumb", wide), "thumb");
+      }
+      if (part.kind === "foot") {
+        // The heel sticks out behind the ankle, on the sole side.
+        const heel = add3(add3(tb.A3, tb.u, -3), tb.F, -1.2);
+        const h = cam(...heel);
+        shapes.push(circle([h[0], h[1]], 2.9));
       }
     }
     for (const j of g.joints) shapes.push(circle(P[j], JOINT_R[j] ?? 3));
     const pts = [...g.joints, ...g.parts.map((p) => p.b)];
     const depth = wide ? (g.group === "leg" ? -1 : g.group === "torso" ? 0 : 1) : pts.reduce((sum, j) => sum + P.depth[j], 0) / pts.length;
-    return { key: g.key, depth, far: !wide && depth < -4, shapes, regions, shade, shine };
+    return { key: g.key, depth, far: !wide && depth < -4, shapes, regions, shorts, hem, shade, shine };
   });
   groups.sort((a, b) => a.depth - b.depth);
   return { P, groups };

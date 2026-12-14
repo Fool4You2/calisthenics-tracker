@@ -2,7 +2,7 @@
 // muscles outlined, and the ones the move works filled in amber with their fibres showing.
 // Moves a flat side view can't explain are shown from another angle.
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { anatomy, type Group } from "../../form/anatomy";
+import { anatomy, type Grip, type Group } from "../../form/anatomy";
 import { shoutsFor, wrap } from "../../form/fun";
 import { boundsOf, timeline, viewsFor, type Moment } from "../../form/motion";
 import { MUSCLE_INFO, type Muscle } from "../../form/muscles";
@@ -14,18 +14,20 @@ const C = {
   ink: "#ece8e1",
   line: "#0c1016",
   farLine: "#0c1016",
-  skin: "#5b6878",
-  skinFar: "#3a4451",
-  hair: "#262d37",
-  shade: "#1a212c",
-  shine: "#a9b5c3",
-  /** Outlines of muscles the move doesn't focus on. */
-  contour: "#2c3542",
+  skin: "#8a95a3",
+  skinFar: "#5d6775",
+  shorts: "#27313d",
+  shade: "#2c3440",
+  shine: "#e6ecf2",
+  /** Comic ink strokes for muscle definition and bones. */
+  stroke: "#1a2029",
   bg: "#1b232e",
   prop: "#6f7a88",
   propHi: "#8e98a5",
   amber: "#e9a640",
   amberLine: "#8f5a19",
+  /** Helping muscles: a paler, quieter amber. */
+  amberSoft: "#c7a274",
 };
 const HEAD_R = 11;
 const RAD = Math.PI / 180;
@@ -42,33 +44,36 @@ const unit = (v: Vec): Vec => {
 };
 
 // ---------- the figure ----------
-/** One limb, or the torso: outline, flesh, muscles, then light and shadow over the top. */
-function BodyGroup({ g, lit }: { g: Group; lit: Set<Muscle> }) {
-  const quiet = g.regions.filter((r) => !lit.has(r.muscle));
-  const loud = g.regions.filter((r) => lit.has(r.muscle));
+/** One limb, or the torso: outline, flesh, ink lines, shorts, worked muscles, then light and shadow. */
+function BodyGroup({ g, lit, help }: { g: Group; lit: Set<Muscle>; help: Set<Muscle> }) {
+  const quiet = g.regions.filter((r) => !r.muscle || (!lit.has(r.muscle) && !help.has(r.muscle)));
+  const loud = g.regions.filter((r) => r.muscle && lit.has(r.muscle));
+  const soft = g.regions.filter((r) => r.muscle && !lit.has(r.muscle) && help.has(r.muscle));
   return (
     <g>
-      {g.shapes.map((d, i) => <path key={`o${i}`} d={d} fill="none" stroke={g.far ? C.farLine : C.line} strokeWidth={2.4} strokeLinejoin="round" />)}
+      {g.shapes.map((d, i) => <path key={`o${i}`} d={d} fill="none" stroke={g.far ? C.farLine : C.line} strokeWidth={2.2} strokeLinejoin="round" />)}
       {g.shapes.map((d, i) => <path key={`f${i}`} d={d} fill={g.far ? C.skinFar : C.skin} />)}
-      <g opacity={g.far ? 0.5 : 0.85} fill="none" stroke={C.contour} strokeLinecap="round" strokeLinejoin="round">
-        {quiet.map((r, i) => (
-          <g key={`q${i}`}>
-            <path d={r.d} strokeWidth={0.8} />
-            {r.lines.length < 4 && r.lines.map((l, j) => <path key={j} d={l} strokeWidth={0.7} />)}
-          </g>
-        ))}
+      <g opacity={g.far ? 0.5 : 0.8} fill="none" stroke={C.stroke} strokeWidth={0.85} strokeLinecap="round" strokeLinejoin="round">
+        {quiet.flatMap((r, i) => r.ink.map((d, j) => <path key={`q${i}-${j}`} d={d} />))}
+      </g>
+      {g.shorts.map((d, i) => <path key={`p${i}`} d={d} fill={C.shorts} stroke={C.line} strokeWidth={1} strokeLinejoin="round" />)}
+      {g.hem.map((d, i) => <path key={`m${i}`} d={d} fill="none" stroke={C.line} strokeWidth={1.4} strokeLinecap="round" />)}
+      <g opacity={g.far ? 0.4 : 0.7}>
+        {soft.map((r, i) => <path key={`s${i}`} data-m={r.muscle} data-w="help" d={r.d} fill={C.amberSoft} stroke={C.amberLine} strokeWidth={0.5} strokeLinejoin="round" />)}
       </g>
       <g className="muscle-pulse" opacity={g.far ? 0.55 : 1}>
-        {loud.map((r, i) => <path key={`h${i}`} d={r.d} fill="none" stroke={C.amber} strokeWidth={3} strokeLinejoin="round" opacity={0.3} />)}
+        {loud.map((r, i) => <path key={`h${i}`} d={r.d} fill="none" stroke={C.amber} strokeWidth={3} strokeLinejoin="round" opacity={0.3} pointerEvents="none" />)}
         {loud.map((r, i) => (
           <g key={`l${i}`}>
-            <path d={r.d} fill={C.amber} stroke={C.amberLine} strokeWidth={0.7} strokeLinejoin="round" />
-            {r.lines.map((l, j) => <path key={j} d={l} fill="none" stroke={C.amberLine} strokeWidth={0.45} strokeLinecap="round" opacity={0.8} />)}
+            <path data-m={r.muscle} data-w="main" d={r.d} fill={C.amber} stroke={C.amberLine} strokeWidth={0.7} strokeLinejoin="round" />
+            {r.lines.map((l, j) => <path key={j} d={l} fill="none" stroke={C.amberLine} strokeWidth={0.45} strokeLinecap="round" opacity={0.8} pointerEvents="none" />)}
           </g>
         ))}
       </g>
-      {g.shade.map((d, i) => <path key={`s${i}`} d={d} fill={C.shade} opacity={0.42} />)}
-      {g.shine.map((d, i) => <path key={`h${i}`} d={d} fill={C.shine} opacity={0.16} />)}
+      <g pointerEvents="none">
+        {g.shade.map((d, i) => <path key={`s${i}`} d={d} fill={C.shade} opacity={0.38} />)}
+        {g.shine.map((d, i) => <path key={`h${i}`} d={d} fill={C.shine} opacity={0.16} />)}
+      </g>
     </g>
   );
 }
@@ -103,27 +108,39 @@ function Head({ body, P, cam, wide, far }: { body: Body; P: Projected; cam: Cam;
   const skull = S(ellipse(-1.8 * (1 - k), 2.2, 8.8 - 1.2 * k, 9.2), 1);
   const face = S([[-3, -1], [5.6, 6.2], [7.4, 3.6], [7.6, 1.2], [10.6, -2.6], [8, -3.6], [8.4, -5.6], [7.6, -6.6], [8, -8.6], [6.4, -10.6], [3, -11], [-1.6, -8.4], [-3.6, -5]]);
   const jaw = S(ellipse(0, -3.6, 6.2 * k, 7.6, 180, 360, 14), 1);
-  const ear = S(ellipse(-2.2, -0.6, 1.6, 2.8));
-  // Short hair over the top and back of the skull; from behind, the whole skull.
-  const hair = away ? skull : S(ellipse(-1.8 * (1 - k) - 0.2, 2.5, 9 - 1.2 * k, 9.3, k > 0.6 ? 25 : 62, 205, 20), 1);
+  const ear = S(ellipse(-2.2, -0.6, 1.5, 2.6, 300, 420, 8));
+  // A small almond eye: in profile near the front of the face, from the front, centred.
+  const eyes = k > 0.6 ? [-3.1, 3.1].map((x) => S(ellipse(x, 1.2, 1.3, 0.7, 0, 360, 10), 1)) : [S(ellipse(5.2 * (1 - k), 1.2, 1.5, 0.75, 0, 360, 10), 1)];
   const line = far ? C.farLine : C.line;
   const shapes = [mk(skull), mk(face), ...(k > 0.05 ? [mk(jaw)] : [])];
   return (
     <g>
       {shapes.map((d, i) => <path key={`o${i}`} d={d} fill="none" stroke={line} strokeWidth={2.4} strokeLinejoin="round" />)}
       {shapes.map((d, i) => <path key={`f${i}`} d={d} fill={far ? C.skinFar : C.skin} />)}
-      <path d={mk(hair)} fill={C.hair} />
-      {!away && k < 0.7 && <path d={mk(ear)} fill="none" stroke={C.contour} strokeWidth={0.9} />}
-      {!away && k < 0.7 && <path d={mk(S([[4.6, 1.2], [6.4, 1.6], [6.4, 0.6]]))} fill={C.contour} opacity={0.8} />}
+      {!away && k < 0.7 && <path d={`M${ear.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join("L")}`} fill="none" stroke={C.stroke} strokeWidth={0.85} strokeLinecap="round" />}
+      {!away && eyes.map((e, i) => <path key={`e${i}`} d={mk(e)} fill={C.line} />)}
+      <path d={mk(S(ellipse(-1.8 * (1 - k), 2.2, 8.8 - 1.2 * k, 9.2, 200, 330, 12), 1))} fill="none" stroke={C.shade} strokeWidth={2.6} opacity={0.3} />
     </g>
   );
 }
 
-function Figure({ m, muscles, view, wide, weight }: { m: Moment; muscles: Muscle[]; view: View3; wide: boolean; weight: boolean }) {
+/** Bar and parallette sizes, shared by the drawing of the prop and the hand closing round it. */
+const BAR_R = 3.2;
+const PAR_R = 3;
+const PAR_TOP = -14;
+const gripsOf = (props: Prop[]): Grip[] =>
+  props.flatMap((p): Grip[] =>
+    p.kind === "bar" ? [{ x: p.x, y: p.y, r: BAR_R }] : p.kind === "parallettes" ? [{ x: p.x, y: PAR_TOP, r: PAR_R }] : [],
+  );
+
+/** The body, with `mid` (whatever the hands hold) slotted in behind the near arm and in front of the far one. */
+function Figure({ m, muscles, help = [], view, wide, props, mid }: { m: Moment; muscles: Muscle[]; help?: Muscle[]; view: View3; wide: boolean; props: Prop[]; mid: ReactElement }) {
+  const weight = props.some((p) => p.kind === "weight");
   const body = m.body;
-  const { P, groups } = anatomy(body, view.yaw, view.pitch, wide);
+  const { P, groups } = anatomy(body, view.yaw, view.pitch, wide, gripsOf(props));
   const cam = camera(view.yaw, view.pitch);
   const lit = new Set(muscles);
+  const helping = new Set(help);
   // The head goes in just after the torso, or in front of a limb it sits clearly ahead of.
   const headDepth = wide ? 0.5 : P.depth.head + 4;
   const els: ReactElement[] = [];
@@ -132,12 +149,25 @@ function Figure({ m, muscles, view, wide, weight }: { m: Moment; muscles: Muscle
     headDrawn = true;
     els.push(<Head key="head" body={body} P={P} cam={cam} wide={wide} far={false} />);
   };
+  let midDrawn = false;
   for (const g of groups) {
     if (!headDrawn && g.key !== "torso" && g.depth > headDepth && els.length > 0) head();
-    els.push(<BodyGroup key={g.key} g={g} lit={lit} />);
+    if (!midDrawn && g.depth > 4) {
+      midDrawn = true;
+      els.push(<g key="mid">{mid}</g>);
+    }
+    els.push(<BodyGroup key={g.key} g={g} lit={lit} help={helping} />);
     if (g.key === "torso" && weight) els.push(<Weight key="weight" at={P.hip} />);
   }
   if (!headDrawn) head();
+  if (!midDrawn) els.push(<g key="mid">{mid}</g>);
+  // X-ray: main muscles on the near side show faintly through a leg or arm in front of them.
+  const xray = groups.filter((g) => !g.far).flatMap((g) => g.regions.filter((r) => r.muscle && lit.has(r.muscle)));
+  els.push(
+    <g key="xray" className="muscle-pulse" fill={C.amber} fillOpacity={0.16} stroke={C.amber} strokeOpacity={0.75} strokeWidth={0.55} strokeDasharray="1.4 1.2" strokeLinejoin="round">
+      {xray.map((r, i) => <path key={i} data-m={r.muscle} data-w="xray" d={r.d} />)}
+    </g>,
+  );
   return <g>{els}</g>;
 }
 
@@ -153,9 +183,9 @@ function Weight({ at }: { at: Vec }) {
 }
 
 /** Things the hands grip are drawn over the hands, so the grip reads clearly. */
-const GRIPPED = new Set<Prop["kind"]>(["bar", "barFront", "rings", "pole"]);
+const GRIPPED = new Set<Prop["kind"]>(["bar", "barFront", "rings", "pole", "parallettes"]);
 
-function Props({ props, box, layer, view }: { props: Prop[]; box: Box; layer: "back" | "front"; view: View3 }) {
+function Props({ props, box, layer, view }: { props: Prop[]; box: Box; layer: "back" | "mid"; view: View3 }) {
   const [x0, y0, w, h] = box;
   const x1 = x0 + w;
   const y1 = y0 + h;
@@ -169,7 +199,7 @@ function Props({ props, box, layer, view }: { props: Prop[]; box: Box; layer: "b
   const poly = (pts: Vec[]) => `M${pts.map((p) => p.join(" ")).join("L")}Z`;
   const out: ReactElement[] = [];
   props.forEach((p, i) => {
-    if (GRIPPED.has(p.kind) !== (layer === "front")) return;
+    if (GRIPPED.has(p.kind) !== (layer === "mid")) return;
     const k = `p${i}`;
     switch (p.kind) {
       case "floor": {
@@ -204,8 +234,8 @@ function Props({ props, box, layer, view }: { props: Prop[]; box: Box; layer: "b
         const b = at(p.x, p.y, 34);
         const c = at(p.x, p.y);
         if (c[1] - 12 > y0) out.push(<line key={`${k}m`} x1={c[0]} y1={c[1]} x2={c[0]} y2={y0} stroke={C.prop} strokeWidth={1.2} strokeDasharray="3 4" opacity={0.6} />);
-        if (across) out.push(<line key={`${k}l`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={C.propHi} strokeWidth={5} strokeLinecap="round" />);
-        else out.push(<circle key={k} cx={c[0]} cy={c[1]} r={5} fill={C.propHi} stroke={C.bg} strokeWidth={1.5} />);
+        if (across) out.push(<line key={`${k}l`} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={C.propHi} strokeWidth={BAR_R * 2} strokeLinecap="round" />);
+        else out.push(<circle key={k} cx={c[0]} cy={c[1]} r={BAR_R} fill={C.propHi} stroke={C.bg} strokeWidth={1.2} />);
         break;
       }
       case "barFront":
@@ -216,9 +246,9 @@ function Props({ props, box, layer, view }: { props: Prop[]; box: Box; layer: "b
           const [x, y] = at(p.x, 0, z);
           out.push(
             <g key={`${k}${j}`} stroke={C.prop} strokeWidth={2} strokeLinecap="round" fill="none">
-              <line x1={x} y1={y - 14} x2={x - 9} y2={y} />
-              <line x1={x} y1={y - 14} x2={x + 9} y2={y} />
-              <circle cx={x} cy={y - 14} r={3.6} fill={C.prop} />
+              <line x1={x} y1={y + PAR_TOP} x2={x - 9} y2={y} />
+              <line x1={x} y1={y + PAR_TOP} x2={x + 9} y2={y} />
+              <circle cx={x} cy={y + PAR_TOP} r={PAR_R} fill={C.prop} />
             </g>,
           );
         });
@@ -388,7 +418,9 @@ export function FormFigure({ stepId, label, muscles: only, playing = true, chose
   if (!anim || !tl) return null;
   const m = still ? tl.still : tl.at(time);
   const muscles = only ?? anim.muscles;
+  const help = only ? [] : anim.help;
   const names = muscles.map((x) => MUSCLE_INFO[x].name.toLowerCase()).join(", ");
+  const helpNames = help.map((x) => MUSCLE_INFO[x].name.toLowerCase()).join(", ");
   const shouts = shoutsFor(stepId);
   const sinceShout = time % SHOUT_EVERY;
   const shout = chatty && !still && time > 1.2 && sinceShout < SHOUT_FOR && m.effort > 0.5 ? shouts[Math.floor(time / SHOUT_EVERY) % shouts.length] : undefined;
@@ -401,11 +433,10 @@ export function FormFigure({ stepId, label, muscles: only, playing = true, chose
       viewBox={box.join(" ")}
       className={cx("block w-full", className)}
       role="img"
-      aria-label={`${label}, drawn${animate ? " and moving" : ""}. Works: ${names}.`}
+      aria-label={`${label}, drawn${animate ? " and moving" : ""}. Works: ${names}${helpNames ? `; helped by ${helpNames}` : ""}.`}
     >
       <Props props={anim.props} box={box} layer="back" view={view} />
-      <Figure m={m} muscles={muscles} view={view} wide={wide} weight={anim.props.some((p) => p.kind === "weight")} />
-      <Props props={anim.props} box={box} layer="front" view={view} />
+      <Figure m={m} muscles={muscles} help={help} view={view} wide={wide} props={anim.props} mid={<Props props={anim.props} box={box} layer="mid" view={view} />} />
       {shout && <Bubble text={shout} head={head} box={box} age={sinceShout} />}
     </svg>
   );
@@ -443,22 +474,31 @@ export function FormViewer({ stepId, label, compact }: { stepId: string; label: 
       </div>
       {anim.note && turned && <p className="mt-2 text-xs text-mute">{anim.note}</p>}
       <div className="mt-2">
-        <p className="mb-1.5 text-xs text-mute">{focus ? MUSCLE_INFO[focus].where : "Muscles this works. Tap one to see just that one."}</p>
-        <ul className="flex flex-wrap gap-1.5">
-          {anim.muscles.map((x) => (
-            <li key={x}>
-              <button
-                type="button"
-                aria-pressed={focus === x}
-                onClick={() => setFocus(focus === x ? null : x)}
-                className={cx("min-h-9 rounded-full border px-3 text-sm", focus === x ? "border-amber bg-amber/20 text-amber" : "border-amber/40 text-chalk")}
-              >
-                <span aria-hidden="true" className="mr-1.5 inline-block h-2 w-2 rounded-full bg-amber align-middle" />
-                {MUSCLE_INFO[x].name}
-              </button>
-            </li>
-          ))}
-        </ul>
+        <p className="mb-1.5 text-xs text-mute">{focus ? MUSCLE_INFO[focus].where : "Bright: doing most of the work. Pale: helping. Tap one to see just that one."}</p>
+        {([["Main", anim.muscles, true], ["Helping", anim.help, false]] as const).map(([title, list, main]) =>
+          list.length ? (
+            <div key={title} className="mb-2">
+              <p className="mb-1 text-xs text-mute">{title}</p>
+              <div className="flex flex-wrap gap-1.5">
+              {list.map((x) => (
+                <button
+                  key={x}
+                  type="button"
+                  aria-pressed={focus === x}
+                  onClick={() => setFocus(focus === x ? null : x)}
+                  className={cx(
+                    "min-h-9 rounded-full border px-3 text-sm",
+                    focus === x ? "border-amber bg-amber/20 text-amber" : main ? "border-amber/50 text-chalk" : "border-dashed border-line text-mute",
+                  )}
+                >
+                  <span aria-hidden="true" className={cx("mr-1.5 inline-block h-2 w-2 rounded-full align-middle", main ? "bg-amber" : "bg-amber/45")} />
+                  {MUSCLE_INFO[x].name}
+                </button>
+              ))}
+              </div>
+            </div>
+          ) : null,
+        )}
       </div>
     </div>
   );
@@ -479,8 +519,7 @@ export function FormStill({ stepId, frame, angled = true, className }: { stepId:
   return (
     <svg viewBox={box.join(" ")} className={cx("block w-full", className)} role="img" aria-label={`${stepId}, position ${frame + 1}`}>
       <Props props={anim.props} box={box} layer="back" view={view} />
-      <Figure m={m} muscles={anim.muscles} view={view} wide={wide} weight={anim.props.some((p) => p.kind === "weight")} />
-      <Props props={anim.props} box={box} layer="front" view={view} />
+      <Figure m={m} muscles={anim.muscles} help={anim.help} view={view} wide={wide} props={anim.props} mid={<Props props={anim.props} box={box} layer="mid" view={view} />} />
     </svg>
   );
 }

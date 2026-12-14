@@ -6,6 +6,11 @@
 // Screen coordinates: x grows right, y grows down. The floor is y = 0, so the figure sits at negative y.
 // The chest faces the torso angle + 90 (a standing figure faces right).
 //
+// Spine and shoulder blades: the torso bends at the bottom of the ribs (`bend`: + arches the
+// back, - rounds it into a hollow), and the shoulder joints slide with the shoulder blades
+// (`scap.pro`: + pushed forward round the ribs, - squeezed back; `scap.up`: + shrugged up,
+// - pulled down away from the ears).
+//
 // Depth: in a side view every joint also has a depth z (toward the viewer is +z). The near arm
 // and leg start at +z, the far ones at -z, and `spread` swings a limb out sideways (a straddle,
 // an archer arm). Turning the camera (see `project`) then shows what a flat side view hides.
@@ -14,6 +19,8 @@ export type Vec = [number, number];
 
 export const LEN = {
   torso: 50, // hip joint to shoulder
+  /** Hip joint to the bend at the bottom of the ribs. */
+  lowBack: 21,
   neck: 6,
   head: 10.5, // radius
   upperArm: 31,
@@ -41,7 +48,7 @@ const norm = (a: number) => ((a % 360) + 360) % 360;
 export const angleTo = (p: Vec, q: Vec) => norm(Math.atan2(q[0] - p[0], -(q[1] - p[1])) / RAD);
 
 export type Joint =
-  | "hip" | "shoulder" | "head" | "elbow" | "wrist" | "handTip" | "elbow2" | "wrist2" | "handTip2"
+  | "hip" | "chest" | "shoulder" | "head" | "elbow" | "wrist" | "handTip" | "elbow2" | "wrist2" | "handTip2"
   | "knee" | "ankle" | "toe" | "knee2" | "ankle2" | "toe2";
 
 /** One key position of the figure. */
@@ -69,6 +76,10 @@ export interface Pose {
   knees?: "front" | "back";
   /** Degrees each limb swings out sideways, away from the body's middle (side view only). */
   spread?: { arm?: number; arm2?: number; leg?: number; leg2?: number };
+  /** Degrees the upper body bends back at the bottom of the ribs: + arched, - rounded/hollow. `torso` is the lower back's angle. */
+  bend?: number;
+  /** Shoulder blades, each -1 to 1: `pro` forward round the ribs (+) or squeezed back (-); `up` shrugged (+) or pulled down (-). */
+  scap?: { pro?: number; up?: number };
 }
 
 export interface Angles {
@@ -77,6 +88,8 @@ export interface Angles {
   th: number; sh: number; foot: number; th2: number; sh2: number; foot2: number;
   /** Sideways spread of each limb, degrees. */
   spA: number; spA2: number; spL: number; spL2: number;
+  /** Spine bend (degrees) and shoulder blades (-1 to 1). */
+  bend: number; pro: number; up: number;
 }
 
 export type Root = "s1" | "s2" | "h1" | "h2";
@@ -89,7 +102,9 @@ export interface Body extends Record<Joint, Vec> {
   z: Record<Joint | Root, number>;
 }
 
-const ANGLE_KEYS = ["torso", "head", "ua", "fa", "hand", "ua2", "fa2", "hand2", "th", "sh", "foot", "th2", "sh2", "foot2", "spA", "spA2", "spL", "spL2"] as const;
+const ANGLE_KEYS = ["torso", "head", "ua", "fa", "hand", "ua2", "fa2", "hand2", "th", "sh", "foot", "th2", "sh2", "foot2", "spA", "spA2", "spL", "spL2", "bend", "pro", "up"] as const;
+/** Angles that are really amounts: blended straight, not the short way round a circle. */
+const AMOUNTS = new Set<string>(["bend", "pro", "up", "spA", "spA2", "spL", "spL2"]);
 
 function anglesOf(p: Pose): Angles {
   const arm2 = p.arm2 ?? p.arm;
@@ -105,20 +120,35 @@ function anglesOf(p: Pose): Angles {
     th2: leg2[0], sh2: leg2[1], foot2: p.foot2 ?? (p.leg2 ? leg2[1] : foot),
     spA: p.spread?.arm ?? 0, spA2: p.spread?.arm2 ?? p.spread?.arm ?? 0,
     spL: p.spread?.leg ?? 0, spL2: p.spread?.leg2 ?? p.spread?.leg ?? 0,
+    bend: p.bend ?? 0, pro: p.scap?.pro ?? 0, up: p.scap?.up ?? 0,
   };
 }
 
-function roots(torso: number, hip: Vec, wide: boolean) {
-  const shoulder = add(hip, scale(dir(torso), LEN.torso));
-  const across = dir(torso + 90);
-  const sw = wide ? SHOULDER_HALF : 0;
+/** The upper back's angle: the lower back's, bent at the ribs. */
+export const upperAngle = (a: Pick<Angles, "torso" | "bend">) => a.torso - a.bend;
+/** How far the shoulder blades move a shoulder joint: forward and up. */
+const PRO_SHIFT = 3.6;
+const UP_SHIFT = 4.5;
+
+function roots(a: Pick<Angles, "torso" | "bend" | "pro" | "up">, hip: Vec, wide: boolean) {
+  const up = upperAngle(a);
+  const chest = add(hip, scale(dir(a.torso), LEN.lowBack));
+  const shoulder = add(chest, scale(dir(up), LEN.torso - LEN.lowBack));
+  const across = dir(up + 90);
+  const acrossHip = dir(a.torso + 90);
+  const lift = scale(dir(up), a.up * UP_SHIFT);
+  // Side view: pushing the shoulder blades forward moves the shoulder joints toward the chest.
+  // Front view: it brings them in toward the middle a little.
+  const sw = wide ? SHOULDER_HALF - a.pro * 2.2 : 0;
+  const fwd = wide ? [0, 0] as Vec : scale(across, a.pro * PRO_SHIFT);
   const hw = wide ? HIP_HALF : 0;
   return {
+    chest,
     shoulder,
-    s1: add(shoulder, scale(across, sw)),
-    s2: add(shoulder, scale(across, -sw)),
-    h1: add(hip, scale(across, hw)),
-    h2: add(hip, scale(across, -hw)),
+    s1: add(add(add(shoulder, scale(across, sw)), lift), fwd),
+    s2: add(add(add(shoulder, scale(across, -sw)), lift), fwd),
+    h1: add(hip, scale(acrossHip, hw)),
+    h2: add(hip, scale(acrossHip, -hw)),
   };
 }
 
@@ -127,7 +157,7 @@ function roots(torso: number, hip: Vec, wide: boolean) {
  * `wide`: seen from the front, so the arms and legs start apart (near limbs on the torso's +90 side).
  */
 export function layout(a: Angles, hip: Vec, wide = false): Body {
-  const { shoulder, s1, s2, h1, h2 } = roots(a.torso, hip, wide);
+  const { chest, shoulder, s1, s2, h1, h2 } = roots(a, hip, wide);
   const head = add(shoulder, scale(dir(a.head), LEN.neck + LEN.head));
   // A spread limb is seen shortened in the side view, the rest of its length going sideways.
   const flat = (sp: number) => (wide ? 1 : Math.cos(sp * RAD));
@@ -145,7 +175,7 @@ export function layout(a: Angles, hip: Vec, wide = false): Body {
   const zH = wide ? 0 : HIP_HALF;
   const oA = out(a.spA), oA2 = -out(a.spA2), oL = out(a.spL), oL2 = -out(a.spL2);
   const z = {
-    hip: 0, shoulder: 0, head: 0,
+    hip: 0, chest: 0, shoulder: 0, head: 0,
     s1: zS, s2: -zS, h1: zH, h2: -zH,
     elbow: zS + oA * LEN.upperArm, wrist: zS + oA * ARM, handTip: zS + oA * (ARM + LEN.hand),
     elbow2: -zS + oA2 * LEN.upperArm, wrist2: -zS + oA2 * ARM, handTip2: -zS + oA2 * (ARM + LEN.hand),
@@ -153,7 +183,7 @@ export function layout(a: Angles, hip: Vec, wide = false): Body {
     knee2: -zH + oL2 * LEN.thigh, ankle2: -zH + oL2 * LEG, toe2: -zH + oL2 * (LEG + LEN.foot),
   };
   return {
-    angles: a, hip, shoulder, s1, s2, h1, h2, head, z,
+    angles: a, hip, chest, shoulder, s1, s2, h1, h2, head, z,
     elbow, wrist, handTip: add(wrist, scale(dir(a.hand), LEN.hand * kA)),
     elbow2, wrist2, handTip2: add(wrist2, scale(dir(a.hand2), LEN.hand * kA2)),
     knee, ankle, toe: add(ankle, scale(dir(a.foot), LEN.foot * kL)),
@@ -211,29 +241,34 @@ export function reach(root: Vec, target: Vec, a: number, b: number, normal: Vec,
   return { upper: norm(best.u), lower: angleTo(best.j, target), short: Math.max(0, d0 - (a + b)) };
 }
 
-type Targets = Pick<Pose, "armTo" | "arm2To" | "legTo" | "leg2To" | "elbows" | "knees">;
+type Targets = Pick<Pose, "armTo" | "arm2To" | "legTo" | "leg2To" | "elbows" | "knees"> & {
+  /** Per-limb bend direction, overriding `elbows`/`knees`: +1 toward the chest side, -1 away. */
+  sides?: Partial<Record<"arm" | "arm2" | "leg" | "leg2", 1 | -1>>;
+};
 
 /** Bend limbs to their reach targets. Knees bend toward the chest side, elbows away from it, unless told otherwise. */
 function solveLimbs(a: Angles, hip: Vec, t: Targets, wide: boolean): { angles: Angles; short: number } {
   const out = { ...a };
   let short = 0;
-  const front = dir(a.torso + 90);
-  const { s1, s2, h1, h2 } = roots(a.torso, hip, wide);
+  const front = dir(upperAngle(a) + 90);
+  const frontHip = dir(a.torso + 90);
+  const { s1, s2, h1, h2 } = roots(a, hip, wide);
   const elbow: 1 | -1 = t.elbows === "front" ? 1 : -1;
   const knee: 1 | -1 = t.knees === "back" ? -1 : 1;
-  const limb = (target: Vec | undefined, root: Vec, l1: number, l2: number, side: 1 | -1, k1: keyof Angles, k2: keyof Angles, sp: number) => {
+  const limb = (target: Vec | undefined, root: Vec, l1: number, l2: number, side: 1 | -1, k1: keyof Angles, k2: keyof Angles, sp: number, normal: Vec) => {
     if (!target) return;
     // A limb spread sideways reaches with its side-view (shortened) length.
     const k = wide ? 1 : Math.cos(sp * RAD);
-    const r = reach(root, target, l1 * k, l2 * k, front, side);
+    const r = reach(root, target, l1 * k, l2 * k, normal, side);
     out[k1] = r.upper;
     out[k2] = r.lower;
     short = Math.max(short, r.short);
   };
-  limb(t.armTo, s1, LEN.upperArm, LEN.foreArm, elbow, "ua", "fa", a.spA);
-  limb(t.arm2To, s2, LEN.upperArm, LEN.foreArm, elbow, "ua2", "fa2", a.spA2);
-  limb(t.legTo, h1, LEN.thigh, LEN.shin, knee, "th", "sh", a.spL);
-  limb(t.leg2To, h2, LEN.thigh, LEN.shin, knee, "th2", "sh2", a.spL2);
+  const sd = t.sides ?? {};
+  limb(t.armTo, s1, LEN.upperArm, LEN.foreArm, sd.arm ?? elbow, "ua", "fa", a.spA, front);
+  limb(t.arm2To, s2, LEN.upperArm, LEN.foreArm, sd.arm2 ?? elbow, "ua2", "fa2", a.spA2, front);
+  limb(t.legTo, h1, LEN.thigh, LEN.shin, sd.leg ?? knee, "th", "sh", a.spL, frontHip);
+  limb(t.leg2To, h2, LEN.thigh, LEN.shin, sd.leg2 ?? knee, "th2", "sh2", a.spL2, frontHip);
   return { angles: out, short };
 }
 
@@ -279,7 +314,32 @@ export const lerpAngle = (x: number, y: number, t: number) => {
   return x + d * t;
 };
 
-/** The figure part-way (t from 0 to 1) between two poses, keeping shared anchors and reach targets fixed. */
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+/** Slow in, slow out. */
+export const ease = (x: number) => (x < 0.5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2);
+/**
+ * Overlapping timing, like a real body: the trunk and hips lead, the arms and legs follow a beat
+ * later, and the head settles last. Each gets its own eased progress from the overall progress t.
+ */
+export const flow = (t: number) => ({
+  core: ease(clamp01(t / 0.82)),
+  limbs: ease(clamp01((t - 0.1) / 0.82)),
+  head: ease(clamp01((t - 0.18) / 0.82)),
+});
+const CORE_KEYS = new Set<string>(["torso", "bend", "pro", "up"]);
+
+/** Which way a limb's middle joint bends: +1 toward `normal`, -1 away, undefined when straight. */
+function bendSide(root: Vec, mid: Vec, end: Vec, normal: Vec): 1 | -1 | undefined {
+  const m: Vec = [(root[0] + end[0]) / 2, (root[1] + end[1]) / 2];
+  const d = (mid[0] - m[0]) * normal[0] + (mid[1] - m[1]) * normal[1];
+  return Math.abs(d) < 0.6 ? undefined : d > 0 ? 1 : -1;
+}
+
+/**
+ * The figure part-way (t from 0 to 1) between two poses. Anchors, reach targets and any hand or
+ * foot that is in the same place at both ends stay planted; everything else moves with
+ * overlapping timing (see `flow`).
+ */
 export function blend(poseA: Pose, poseB: Pose, t: number, wide = false): Body {
   const pa = mirrored(poseA);
   const pb = mirrored(poseB);
@@ -287,27 +347,49 @@ export function blend(poseA: Pose, poseB: Pose, t: number, wide = false): Body {
   if (t >= 1) return resolve(pb, wide).body;
   const A = resolve(pa, wide).body;
   const B = resolve(pb, wide).body;
+  const k = flow(t);
   const angles = {} as Angles;
-  for (const k of ANGLE_KEYS) angles[k] = lerpAngle(A.angles[k], B.angles[k], t);
-  let hip = lerpV(A.hip, B.hip, t);
+  for (const key of ANGLE_KEYS) {
+    const kk = key === "head" ? k.head : CORE_KEYS.has(key) ? k.core : k.limbs;
+    angles[key] = AMOUNTS.has(key) ? lerp(A.angles[key], B.angles[key], kk) : lerpAngle(A.angles[key], B.angles[key], kk);
+  }
+  let hip = lerpV(A.hip, B.hip, k.core);
   if (pa.anchor === pb.anchor) {
     const probe = layout(angles, [0, 0], wide);
-    hip = sub(lerpV(pa.at, pb.at, t), probe[pa.anchor]);
+    hip = sub(lerpV(pa.at, pb.at, k.core), probe[pa.anchor]);
   }
-  const both = (x?: Vec, y?: Vec) => (x && y ? lerpV(x, y, t) : undefined);
+  // Ends of limbs: explicit reach targets slide between their two spots; a hand or foot that
+  // starts and ends in the same place stays exactly there (no skating).
+  const end = (x: Vec | undefined, y: Vec | undefined, a: Vec, b: Vec): Vec | undefined => {
+    if (x && y) return lerpV(x, y, k.limbs);
+    if (dist(a, b) < 3) return lerpV(a, b, k.limbs);
+    // On the floor at both ends: slide along it rather than dip through it.
+    return a[1] > -12 && b[1] > -12 ? lerpV(a, b, k.limbs) : undefined;
+  };
+  const frontA = dir(upperAngle(A.angles) + 90);
+  const frontHipA = dir(A.angles.torso + 90);
+  const side = (root: Vec, mid: Vec, e: Vec, n: Vec, root2: Vec, mid2: Vec, e2: Vec) =>
+    bendSide(root, mid, e, n) ?? bendSide(root2, mid2, e2, n);
   const { angles: solved } = solveLimbs(angles, hip, {
-    armTo: both(pa.armTo, pb.armTo),
-    arm2To: both(pa.arm2To, pb.arm2To),
-    legTo: both(pa.legTo, pb.legTo),
-    leg2To: both(pa.leg2To, pb.leg2To),
+    armTo: pa.anchor === "wrist" && pb.anchor === "wrist" ? undefined : end(pa.armTo, pb.armTo, A.wrist, B.wrist),
+    arm2To: end(pa.arm2To, pb.arm2To, A.wrist2, B.wrist2),
+    legTo: pa.anchor === "ankle" && pb.anchor === "ankle" ? undefined : end(pa.legTo, pb.legTo, A.ankle, B.ankle),
+    leg2To: end(pa.leg2To, pb.leg2To, A.ankle2, B.ankle2),
     elbows: pb.elbows ?? pa.elbows,
     knees: pb.knees ?? pa.knees,
+    sides: {
+      arm: side(A.s1, A.elbow, A.wrist, frontA, B.s1, B.elbow, B.wrist),
+      arm2: side(A.s2, A.elbow2, A.wrist2, frontA, B.s2, B.elbow2, B.wrist2),
+      leg: side(A.h1, A.knee, A.ankle, frontHipA, B.h1, B.knee, B.ankle),
+      leg2: side(A.h2, A.knee2, A.ankle2, frontHipA, B.h2, B.knee2, B.ankle2),
+    },
   }, wide);
+  // Hands and feet keep blending their own angles (they aren't part of the reach).
   return layout(solved, hip, wide);
 }
 
 /** Every joint position, for bounds and checks. */
 export const jointsOf = (b: Body): Vec[] => [
-  b.hip, b.shoulder, b.head, b.elbow, b.wrist, b.handTip, b.elbow2, b.wrist2, b.handTip2,
+  b.hip, b.chest, b.shoulder, b.head, b.elbow, b.wrist, b.handTip, b.elbow2, b.wrist2, b.handTip2,
   b.knee, b.ankle, b.toe, b.knee2, b.ankle2, b.toe2,
 ];

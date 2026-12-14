@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { SKILLS } from "../data/skills";
-import { MUSCLE_INFO } from "./muscles";
+import { balanceErrors, centreOfMass, settle } from "./balance";
+import { MUSCLE_INFO, WORKED } from "./muscles";
 import { FORM } from "./poses";
 import { anatomy, regionsFor } from "./anatomy";
 import { shoutsFor, skillOf, wrap } from "./fun";
 import { boundsOf, effortOf, timeline, viewsFor } from "./motion";
-import { angleTo, blend, dir, jointsOf, lerpAngle, project, reach, resolve, type Pose } from "./skeleton";
+import { angleTo, blend, dir, flow, jointsOf, lerpAngle, project, reach, resolve, type Pose } from "./skeleton";
 
 const close = (a: number, b: number, tol = 0.01) => expect(Math.abs(a - b)).toBeLessThan(tol);
 
@@ -145,5 +146,82 @@ describe("muscle shapes", () => {
       expect(groups.map((g) => g.key).sort(), id).toEqual(["arm", "arm2", "leg", "leg2", "torso"]);
       for (const g of groups) for (const d of [...g.shapes, ...g.regions.map((r) => r.d)]) expect(d, id).not.toMatch(/NaN|Infinity/);
     }
+  });
+});
+
+describe("main and helping muscles", () => {
+  it("gives every move main muscles, and never lists one as both", () => {
+    for (const [id, a] of Object.entries(FORM)) {
+      expect(WORKED[id], id).toBeTruthy();
+      expect(a.muscles.length, id).toBeGreaterThan(0);
+      for (const m of a.help) expect(a.muscles.includes(m), `${id} ${m}`).toBe(false);
+      for (const m of [...a.muscles, ...a.help]) expect(MUSCLE_INFO[m], `${id} ${m}`).toBeTruthy();
+    }
+  });
+});
+
+describe("spine and shoulder blades", () => {
+  const base: Pose = { anchor: "hip", at: [0, -100], torso: 0, arm: [180, 180], leg: [180, 180] };
+  it("arches the upper back backward and rounds it forward", () => {
+    const flat = resolve(base).body.shoulder;
+    expect(resolve({ ...base, bend: 20 }).body.shoulder[0]).toBeLessThan(flat[0] - 5);
+    expect(resolve({ ...base, bend: -20 }).body.shoulder[0]).toBeGreaterThan(flat[0] + 5);
+  });
+  it("moves the shoulder joint forward and up with the shoulder blades", () => {
+    const b0 = resolve(base).body;
+    const b1 = resolve({ ...base, scap: { pro: 1, up: 1 } }).body;
+    expect(b1.s1[0]).toBeGreaterThan(b0.s1[0] + 3); // chest faces right
+    expect(b1.s1[1]).toBeLessThan(b0.s1[1] - 3);
+  });
+});
+
+describe("natural motion", () => {
+  it("leads with the trunk, then the limbs, then the head", () => {
+    const k = flow(0.5);
+    expect(k.core).toBeGreaterThan(k.limbs);
+    expect(k.limbs).toBeGreaterThan(k.head);
+    expect(flow(0)).toEqual({ core: 0, limbs: 0, head: 0 });
+    expect(flow(1)).toEqual({ core: 1, limbs: 1, head: 1 });
+  });
+  it("keeps planted hands and feet exactly where they are while the body moves", () => {
+    const ends = ["wrist", "wrist2", "ankle", "ankle2"] as const;
+    for (const [id, a] of Object.entries(FORM)) {
+      const wide = a.view === "front";
+      a.frames.forEach((f, i) => {
+        if (a.frames.length < 2) return;
+        const g = a.frames[(i + 1) % a.frames.length];
+        const A = resolve(f.p, wide).body;
+        const B = resolve(g.p, wide).body;
+        for (const j of ends) {
+          if (Math.hypot(A[j][0] - B[j][0], A[j][1] - B[j][1]) > 0.5) continue;
+          for (const t of [0.25, 0.5, 0.75]) {
+            const m = blend(f.p, g.p, t, wide);
+            expect(Math.hypot(m[j][0] - A[j][0], m[j][1] - A[j][1]), `${id} ${i} ${j} at ${t}`).toBeLessThan(1);
+          }
+        }
+      });
+    }
+  });
+});
+
+describe("balance", () => {
+  it("puts the weight over the hands and feet, or under the bar, in every still hold", () => {
+    for (const [id, a] of Object.entries(FORM)) {
+      for (const e of balanceErrors(a)) expect(e.off, `${id} frame ${e.frame}`).toBeLessThan(0.5);
+    }
+  });
+  it("finds the centre of mass between the hips and chest when standing", () => {
+    const b = resolve({ anchor: "ankle", at: [0, -3], torso: 0, arm: [180, 180], leg: [180, 180], foot: 90 }).body;
+    const c = centreOfMass(b);
+    expect(c[1]).toBeLessThan(b.hip[1]);
+    expect(c[1]).toBeGreaterThan(b.shoulder[1]);
+  });
+  it("leans a tipping hold back over the hands", () => {
+    const tipping: Pose = { anchor: "wrist", at: [0, -4.5], torso: 90, head: 100, arm: [180, 180], hand: 270, leg: [270, 270] };
+    const props = [{ kind: "floor" as const }];
+    const before = balanceErrors({ frames: [{ p: tipping }], props, muscles: [], help: [] })[0].off;
+    const after = balanceErrors({ frames: [{ p: settle(tipping, props) }], props, muscles: [], help: [] })[0].off;
+    expect(before).toBeGreaterThan(3);
+    expect(after).toBeLessThan(0.5);
   });
 });

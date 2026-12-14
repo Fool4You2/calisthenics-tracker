@@ -1,7 +1,7 @@
 // Turns a move's key positions into motion over time: where the body is, how hard it's working,
 // and how long it has been straining (for the sweat). Pure functions, no drawing.
 import type { FormAnim, Prop } from "./poses";
-import { blend, camera, jointsOf, LEN, project, resolve, type Body, type Vec } from "./skeleton";
+import { blend, camera, ease, jointsOf, LEN, project, resolve, type Body, type Vec } from "./skeleton";
 
 export interface Moment {
   body: Body;
@@ -20,7 +20,6 @@ export interface Timeline {
   still: Moment;
 }
 
-const ease = (x: number) => (x < 0.5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2);
 
 export function effortOf(anim: FormAnim, i: number): number {
   const f = anim.frames[i];
@@ -73,9 +72,10 @@ export function timeline(anim: FormAnim): Timeline {
       if (local <= s.hold) {
         return { body: resolve(fr[s.from].p, wide).body, effort: e0, strainFor: e0 >= 0.8 ? local : 0, phase: "hold" };
       }
-      const k = ease((local - s.hold) / s.move);
+      const u = (local - s.hold) / s.move;
+      const k = ease(u);
       return {
-        body: blend(fr[s.from].p, fr[s.to].p, k, wide),
+        body: blend(fr[s.from].p, fr[s.to].p, u, wide),
         effort: e0 + (e1 - e0) * k,
         strainFor: 0,
         phase: e1 < e0 ? "down" : e1 > e0 ? "up" : "hold",
