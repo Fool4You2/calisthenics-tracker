@@ -23,6 +23,8 @@ export interface Frame {
   move?: number;
   /** Seconds to stay here. */
   hold?: number;
+  /** How hard this position is, 0 (resting) to 1 (all-out). Drives the face. Default: first of several frames 0.25, the rest 1. */
+  e?: number;
 }
 
 export interface FormAnim {
@@ -31,6 +33,12 @@ export interface FormAnim {
   muscles: Muscle[];
   /** "front": seen from the front (flags, one-arm work). Default side view. */
   view?: "side" | "front";
+  /** Degrees to turn the camera when a flat side view would hide something (legs wide apart, an arm out sideways). */
+  turn?: number;
+  /** Degrees to raise the camera and look down, for wide legs on a body lying flat. */
+  tilt?: number;
+  /** One plain sentence on what the turned view shows. */
+  note?: string;
 }
 
 // ---------- shared numbers ----------
@@ -144,10 +152,13 @@ export const FORM: Record<string, FormAnim> = {
     frames: [
       { p: hs(), hold: 1 },
       { p: hs({ torso: 186, leg: [272, 25], foot: 25 }), move: 1.2, hold: 1 },
-      { p: hs({ leg: [338, 338], leg2: [22, 22] }), move: 1.2, hold: 1 },
+      { p: hs({ spread: { leg: 40 } }), move: 1.2, hold: 1 },
     ],
     props: [FLOOR],
     muscles: ["shoulders", "core", "hipFlexors", "forearms"],
+    turn: 45,
+    tilt: 10,
+    note: "Turned so you can see the legs: tucked, then straight, then wide.",
   },
 
   // ---------------- Press to handstand ----------------
@@ -167,10 +178,13 @@ export const FORM: Record<string, FormAnim> = {
   PR3: {
     frames: [
       { p: PIKE, hold: 0.5 },
-      { p: { anchor: "wrist", at: [0, W], torso: 150, head: 160, arm: [215, 215], hand: 90, leg: [255, 255], leg2: [245, 245], foot: 255 }, move: 1.4, hold: 1 },
+      { p: { anchor: "wrist", at: [0, W], torso: 150, head: 160, arm: [215, 215], hand: 90, leg: [255, 255], foot: 255, spread: { leg: 38 } }, move: 1.4, hold: 1 },
     ],
     props: [FLOOR],
     muscles: ["core", "hipFlexors", "shoulders"],
+    turn: 55,
+    tilt: 12,
+    note: "Turned so you can see how wide the legs go.",
   },
   PR4: {
     frames: [
@@ -184,21 +198,27 @@ export const FORM: Record<string, FormAnim> = {
   PR5: {
     frames: [
       { p: PIKE, hold: 0.4 },
-      { p: hs({ torso: 178, arm: [196, 196], leg: [290, 290], leg2: [265, 265] }), move: 0.5, hold: 0.3 },
-      { p: hs(), move: 0.7, hold: 0.8 },
-      { p: hs({ torso: 172, arm: [192, 192], leg: [250, 250], leg2: [235, 235] }), move: 2.2, hold: 0.3 },
+      { p: hs({ torso: 178, arm: [196, 196], leg: [280, 280], spread: { leg: 45 } }), move: 0.5, hold: 0.3 },
+      { p: hs({ spread: { leg: 40 } }), move: 0.7, hold: 0.8 },
+      { p: hs({ torso: 172, arm: [192, 192], leg: [245, 245], spread: { leg: 45 } }), move: 2.2, hold: 0.3 },
     ],
     props: [FLOOR],
     muscles: ["shoulders", "core", "hipFlexors", "triceps"],
+    turn: 55,
+    tilt: 12,
+    note: "Turned so you can see how wide the legs go.",
   },
   PR6: {
     frames: [
       { p: PIKE, hold: 0.5 },
-      { p: hs({ torso: 186, head: 186, arm: [200, 200], leg: [275, 275], leg2: [258, 258] }), move: 2, hold: 0.4 },
-      { p: hs(), move: 2, hold: 1.2 },
+      { p: hs({ torso: 186, head: 186, arm: [200, 200], leg: [268, 268], spread: { leg: 48 } }), move: 2, hold: 0.4 },
+      { p: hs({ spread: { leg: 40 } }), move: 2, hold: 1.2 },
     ],
     props: [FLOOR],
     muscles: ["shoulders", "core", "hipFlexors", "triceps"],
+    turn: 55,
+    tilt: 12,
+    note: "Turned so you can see how wide the legs go.",
   },
   PR7: {
     frames: [
@@ -308,7 +328,7 @@ export const FORM: Record<string, FormAnim> = {
   },
   PL4: { frames: hold(pl({ arm: [210, 210], leg: [215, 300], foot: 290 })), props: [FLOOR], muscles: ["shoulders", "chest", "core", "lowerBack", "forearms"] },
   PL4b: { frames: hold(pl({ arm: [214, 214], leg: [270, 270], leg2: [215, 300], foot2: 290 })), props: [FLOOR], muscles: ["shoulders", "chest", "core", "glutes"] },
-  PL5: { frames: hold(pl({ arm: [217, 217], leg: [266, 266], leg2: [274, 274] })), props: [FLOOR], muscles: ["shoulders", "chest", "core", "glutes", "forearms"] },
+  PL5: { frames: hold(pl({ arm: [217, 217], leg: [270, 270], spread: { leg: 38 } })), props: [FLOOR], muscles: ["shoulders", "chest", "core", "glutes", "forearms"], turn: 35, tilt: 30, note: "Seen from above and to the side, so you can see how wide the legs go." },
   PL6: { frames: hold(pl({ arm: [222, 222], leg: [270, 270] })), props: [FLOOR], muscles: ["shoulders", "chest", "core", "glutes", "lowerBack", "forearms"] },
 
   // ---------------- Front lever ----------------
@@ -324,7 +344,7 @@ export const FORM: Record<string, FormAnim> = {
   FL3: { frames: flRaise(fl({ leg: [10, 95] })), props: [BAR], muscles: ["back", "core", "biceps", "forearms"] },
   FL3b: { frames: flRaise(fl({ leg: [80, 175] })), props: [BAR], muscles: ["back", "core", "hipFlexors"] },
   FL4: { frames: flRaise(fl({ leg: [90, 90], leg2: [10, 95] })), props: [BAR], muscles: ["back", "core", "hipFlexors", "forearms"] },
-  FL5: { frames: flRaise(fl({ leg: [88, 88], leg2: [94, 94] })), props: [BAR], muscles: ["back", "core", "glutes", "forearms"] },
+  FL5: { frames: flRaise(fl({ leg: [90, 90], spread: { leg: 38 } })), props: [BAR], muscles: ["back", "core", "glutes", "forearms"], turn: 35, tilt: 30, note: "Seen from above and to the side, so you can see how wide the legs go." },
   FL6: { frames: flRaise(fl({ leg: [90, 90] })), props: [BAR], muscles: ["back", "core", "glutes", "forearms"] },
   "FL-H": {
     frames: [
@@ -348,7 +368,7 @@ export const FORM: Record<string, FormAnim> = {
   BL2: { frames: blLower(bl({ leg: [135, 255] })), props: [BAR], muscles: ["chest", "biceps", "shoulders", "core"] },
   BL3: { frames: blLower(bl({ leg: [180, 272] })), props: [BAR], muscles: ["chest", "biceps", "shoulders", "lowerBack"] },
   BL4: { frames: blLower(bl({ leg: [270, 270], leg2: [180, 272] })), props: [BAR], muscles: ["chest", "biceps", "shoulders", "lowerBack", "glutes"] },
-  BL5: { frames: blLower(bl({ leg: [266, 266], leg2: [274, 274] })), props: [BAR], muscles: ["chest", "biceps", "shoulders", "lowerBack", "glutes"] },
+  BL5: { frames: blLower(bl({ leg: [270, 270], spread: { leg: 38 } })), props: [BAR], muscles: ["chest", "biceps", "shoulders", "lowerBack", "glutes"], turn: 35, tilt: 30, note: "Seen from above and to the side, so you can see how wide the legs go." },
   BL6: { frames: blLower(bl()), props: [BAR], muscles: ["chest", "biceps", "shoulders", "lowerBack", "glutes"] },
 
   // ---------------- Muscle-up ----------------
@@ -509,11 +529,14 @@ export const FORM: Record<string, FormAnim> = {
   // ---------------- One-arm push-up ----------------
   OPU1: {
     frames: [
-      { p: push(pushTop, 67, { arm2To: [12, W], hand2: 90 }), hold: 0.4 },
-      { p: push(pushBottom, 82, { arm2To: [12, W], hand2: 90 }), move: 1.2, hold: 0.3 },
+      { p: push(pushTop, 67, { arm2: [180, 180], hand2: 90, spread: { arm2: 20 } }), hold: 0.4 },
+      { p: push(pushBottom, 82, { arm2: [180, 180], hand2: 90, spread: { arm2: 69 } }), move: 1.2, hold: 0.3 },
     ],
     props: [FLOOR],
     muscles: ["chest", "triceps", "core", "shoulders"],
+    turn: 25,
+    tilt: 50,
+    note: "Turned so you can see the other arm reaching out to the side.",
   },
   OPU2: {
     frames: [

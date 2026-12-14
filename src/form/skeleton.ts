@@ -5,6 +5,10 @@
 // Each segment's angle is absolute (not relative to its parent).
 // Screen coordinates: x grows right, y grows down. The floor is y = 0, so the figure sits at negative y.
 // The chest faces the torso angle + 90 (a standing figure faces right).
+//
+// Depth: in a side view every joint also has a depth z (toward the viewer is +z). The near arm
+// and leg start at +z, the far ones at -z, and `spread` swings a limb out sideways (a straddle,
+// an archer arm). Turning the camera (see `project`) then shows what a flat side view hides.
 
 export type Vec = [number, number];
 
@@ -63,21 +67,29 @@ export interface Pose {
   /** Which way bent elbows/knees point when reaching: toward the chest side ("front") or away ("back"). */
   elbows?: "front" | "back";
   knees?: "front" | "back";
+  /** Degrees each limb swings out sideways, away from the body's middle (side view only). */
+  spread?: { arm?: number; arm2?: number; leg?: number; leg2?: number };
 }
 
 export interface Angles {
   torso: number; head: number;
   ua: number; fa: number; hand: number; ua2: number; fa2: number; hand2: number;
   th: number; sh: number; foot: number; th2: number; sh2: number; foot2: number;
+  /** Sideways spread of each limb, degrees. */
+  spA: number; spA2: number; spL: number; spL2: number;
 }
+
+export type Root = "s1" | "s2" | "h1" | "h2";
 
 export interface Body extends Record<Joint, Vec> {
   angles: Angles;
   /** Where the near/far arm and leg start (same as shoulder/hip in side view). */
   s1: Vec; s2: Vec; h1: Vec; h2: Vec;
+  /** Depth of every joint (toward the viewer is +). All 0 in a front view. */
+  z: Record<Joint | Root, number>;
 }
 
-const ANGLE_KEYS = ["torso", "head", "ua", "fa", "hand", "ua2", "fa2", "hand2", "th", "sh", "foot", "th2", "sh2", "foot2"] as const;
+const ANGLE_KEYS = ["torso", "head", "ua", "fa", "hand", "ua2", "fa2", "hand2", "th", "sh", "foot", "th2", "sh2", "foot2", "spA", "spA2", "spL", "spL2"] as const;
 
 function anglesOf(p: Pose): Angles {
   const arm2 = p.arm2 ?? p.arm;
@@ -91,6 +103,8 @@ function anglesOf(p: Pose): Angles {
     ua2: arm2[0], fa2: arm2[1], hand2: p.hand2 ?? (p.arm2 ? arm2[1] : hand),
     th: p.leg[0], sh: p.leg[1], foot,
     th2: leg2[0], sh2: leg2[1], foot2: p.foot2 ?? (p.leg2 ? leg2[1] : foot),
+    spA: p.spread?.arm ?? 0, spA2: p.spread?.arm2 ?? p.spread?.arm ?? 0,
+    spL: p.spread?.leg ?? 0, spL2: p.spread?.leg2 ?? p.spread?.leg ?? 0,
   };
 }
 
@@ -115,21 +129,66 @@ function roots(torso: number, hip: Vec, wide: boolean) {
 export function layout(a: Angles, hip: Vec, wide = false): Body {
   const { shoulder, s1, s2, h1, h2 } = roots(a.torso, hip, wide);
   const head = add(shoulder, scale(dir(a.head), LEN.neck + LEN.head));
-  const elbow = add(s1, scale(dir(a.ua), LEN.upperArm));
-  const wrist = add(elbow, scale(dir(a.fa), LEN.foreArm));
-  const elbow2 = add(s2, scale(dir(a.ua2), LEN.upperArm));
-  const wrist2 = add(elbow2, scale(dir(a.fa2), LEN.foreArm));
-  const knee = add(h1, scale(dir(a.th), LEN.thigh));
-  const ankle = add(knee, scale(dir(a.sh), LEN.shin));
-  const knee2 = add(h2, scale(dir(a.th2), LEN.thigh));
-  const ankle2 = add(knee2, scale(dir(a.sh2), LEN.shin));
-  return {
-    angles: a, hip, shoulder, s1, s2, h1, h2, head,
-    elbow, wrist, handTip: add(wrist, scale(dir(a.hand), LEN.hand)),
-    elbow2, wrist2, handTip2: add(wrist2, scale(dir(a.hand2), LEN.hand)),
-    knee, ankle, toe: add(ankle, scale(dir(a.foot), LEN.foot)),
-    knee2, ankle2, toe2: add(ankle2, scale(dir(a.foot2), LEN.foot)),
+  // A spread limb is seen shortened in the side view, the rest of its length going sideways.
+  const flat = (sp: number) => (wide ? 1 : Math.cos(sp * RAD));
+  const out = (sp: number) => (wide ? 0 : Math.sin(sp * RAD));
+  const kA = flat(a.spA), kA2 = flat(a.spA2), kL = flat(a.spL), kL2 = flat(a.spL2);
+  const elbow = add(s1, scale(dir(a.ua), LEN.upperArm * kA));
+  const wrist = add(elbow, scale(dir(a.fa), LEN.foreArm * kA));
+  const elbow2 = add(s2, scale(dir(a.ua2), LEN.upperArm * kA2));
+  const wrist2 = add(elbow2, scale(dir(a.fa2), LEN.foreArm * kA2));
+  const knee = add(h1, scale(dir(a.th), LEN.thigh * kL));
+  const ankle = add(knee, scale(dir(a.sh), LEN.shin * kL));
+  const knee2 = add(h2, scale(dir(a.th2), LEN.thigh * kL2));
+  const ankle2 = add(knee2, scale(dir(a.sh2), LEN.shin * kL2));
+  const zS = wide ? 0 : SHOULDER_HALF;
+  const zH = wide ? 0 : HIP_HALF;
+  const oA = out(a.spA), oA2 = -out(a.spA2), oL = out(a.spL), oL2 = -out(a.spL2);
+  const z = {
+    hip: 0, shoulder: 0, head: 0,
+    s1: zS, s2: -zS, h1: zH, h2: -zH,
+    elbow: zS + oA * LEN.upperArm, wrist: zS + oA * ARM, handTip: zS + oA * (ARM + LEN.hand),
+    elbow2: -zS + oA2 * LEN.upperArm, wrist2: -zS + oA2 * ARM, handTip2: -zS + oA2 * (ARM + LEN.hand),
+    knee: zH + oL * LEN.thigh, ankle: zH + oL * LEG, toe: zH + oL * (LEG + LEN.foot),
+    knee2: -zH + oL2 * LEN.thigh, ankle2: -zH + oL2 * LEG, toe2: -zH + oL2 * (LEG + LEN.foot),
   };
+  return {
+    angles: a, hip, shoulder, s1, s2, h1, h2, head, z,
+    elbow, wrist, handTip: add(wrist, scale(dir(a.hand), LEN.hand * kA)),
+    elbow2, wrist2, handTip2: add(wrist2, scale(dir(a.hand2), LEN.hand * kA2)),
+    knee, ankle, toe: add(ankle, scale(dir(a.foot), LEN.foot * kL)),
+    knee2, ankle2, toe2: add(ankle2, scale(dir(a.foot2), LEN.foot * kL2)),
+  };
+}
+
+/** A body seen by a camera turned `yaw` degrees around the vertical axis and raised `pitch` degrees to look down. */
+export interface Projected extends Record<Joint | Root, Vec> {
+  /** Distance toward the camera; draw low values first. */
+  depth: Record<Joint | Root, number>;
+  angles: Angles;
+}
+
+/** A camera: maps a 3D point (or direction) to screen x, y and depth toward the camera. */
+export function camera(yaw: number, pitch = 0) {
+  const c = Math.cos(yaw * RAD);
+  const s = Math.sin(yaw * RAD);
+  const cp = Math.cos(pitch * RAD);
+  const sp = Math.sin(pitch * RAD);
+  return (x: number, y: number, z: number): [number, number, number] => {
+    const d = z * c - x * s; // toward the camera before raising it
+    return [x * c + z * s, y * cp + d * sp, d * cp - y * sp];
+  };
+}
+
+export function project(b: Body, yaw: number, pitch = 0): Projected {
+  const cam = camera(yaw, pitch);
+  const out = { depth: {}, angles: b.angles } as Projected;
+  for (const k of Object.keys(b.z) as (Joint | Root)[]) {
+    const [x, y, d] = cam(b[k][0], b[k][1], b.z[k]);
+    out[k] = [x, y];
+    out.depth[k] = d;
+  }
+  return out;
 }
 
 /**
@@ -162,17 +221,19 @@ function solveLimbs(a: Angles, hip: Vec, t: Targets, wide: boolean): { angles: A
   const { s1, s2, h1, h2 } = roots(a.torso, hip, wide);
   const elbow: 1 | -1 = t.elbows === "front" ? 1 : -1;
   const knee: 1 | -1 = t.knees === "back" ? -1 : 1;
-  const limb = (target: Vec | undefined, root: Vec, l1: number, l2: number, side: 1 | -1, k1: keyof Angles, k2: keyof Angles) => {
+  const limb = (target: Vec | undefined, root: Vec, l1: number, l2: number, side: 1 | -1, k1: keyof Angles, k2: keyof Angles, sp: number) => {
     if (!target) return;
-    const r = reach(root, target, l1, l2, front, side);
+    // A limb spread sideways reaches with its side-view (shortened) length.
+    const k = wide ? 1 : Math.cos(sp * RAD);
+    const r = reach(root, target, l1 * k, l2 * k, front, side);
     out[k1] = r.upper;
     out[k2] = r.lower;
     short = Math.max(short, r.short);
   };
-  limb(t.armTo, s1, LEN.upperArm, LEN.foreArm, elbow, "ua", "fa");
-  limb(t.arm2To, s2, LEN.upperArm, LEN.foreArm, elbow, "ua2", "fa2");
-  limb(t.legTo, h1, LEN.thigh, LEN.shin, knee, "th", "sh");
-  limb(t.leg2To, h2, LEN.thigh, LEN.shin, knee, "th2", "sh2");
+  limb(t.armTo, s1, LEN.upperArm, LEN.foreArm, elbow, "ua", "fa", a.spA);
+  limb(t.arm2To, s2, LEN.upperArm, LEN.foreArm, elbow, "ua2", "fa2", a.spA2);
+  limb(t.legTo, h1, LEN.thigh, LEN.shin, knee, "th", "sh", a.spL);
+  limb(t.leg2To, h2, LEN.thigh, LEN.shin, knee, "th2", "sh2", a.spL2);
   return { angles: out, short };
 }
 
