@@ -125,9 +125,54 @@ export function settle(p: Pose, props: Prop[], wide = false): Pose {
   return q;
 }
 
-/** Settle every still frame of a move (see `settle`). */
+/**
+ * Hands and feet rest on the floor rather than through it: a toe or fingertip that would end up
+ * below the floor pivots at the ankle or wrist until it lies on it, the way a foot flattens.
+ */
+export function grounded(p: Pose, props: Prop[], wide = false): Pose {
+  if (!props.some((q) => q.kind === "floor")) return p;
+  const ends = [
+    { key: "foot", tip: "toe", angle: "foot" },
+    { key: "foot2", tip: "toe2", angle: "foot2" },
+    { key: "hand", tip: "handTip", angle: "hand" },
+    { key: "hand2", tip: "handTip2", angle: "hand2" },
+  ] as const;
+  let q = p;
+  for (const e of ends) {
+    const b = resolve(q, wide).body;
+    if (b[e.tip][1] <= 0.3) continue;
+    const a0 = b.angles[e.angle];
+    const tipY = (d: number) => resolve({ ...q, [e.key]: a0 + d }, wide).body[e.tip][1];
+    // The smallest turn either way that brings the tip up onto the floor.
+    let best: number | undefined;
+    for (const sgn of [1, -1]) {
+      let lo = 0;
+      let hi = 0;
+      for (let d = 2; d <= 90; d += 2) {
+        if (tipY(sgn * d) <= 0) {
+          hi = d;
+          break;
+        }
+        lo = d;
+      }
+      if (!hi) continue;
+      for (let i = 0; i < 12; i++) {
+        const mid = (lo + hi) / 2;
+        if (tipY(sgn * mid) <= 0) hi = mid;
+        else lo = mid;
+      }
+      if (best === undefined || hi < Math.abs(best)) best = sgn * hi;
+    }
+    if (best !== undefined) q = { ...q, [e.key]: a0 + best };
+  }
+  return q;
+}
+
+/** Rest hands and feet on the floor in every frame, then settle the still ones (see `settle`). */
 export function settleFrames(frames: Frame[], props: Prop[], wide = false): Frame[] {
-  return frames.map((f) => (frames.length === 1 || (f.hold ?? 0) >= 0.8 ? { ...f, p: settle(f.p, props, wide) } : f));
+  return frames
+    .map((f) => ({ ...f, p: grounded(f.p, props, wide) }))
+    .map((f) => (frames.length === 1 || (f.hold ?? 0) >= 0.8 ? { ...f, p: settle(f.p, props, wide) } : f));
 }
 
 /** How far the centre of mass sits outside what holds it up (0 = balanced), for each held frame. */

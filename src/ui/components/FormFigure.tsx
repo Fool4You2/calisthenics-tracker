@@ -1,10 +1,10 @@
 // An athlete acting out a move, drawn like an anatomy chart: a lit, rounded body with its
 // muscles outlined, and the ones the move works filled in amber with their fibres showing.
 // Moves a flat side view can't explain are shown from another angle.
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactElement } from "react";
 import { anatomy, type Grip, type Group } from "../../form/anatomy";
 import { shoutsFor, wrap } from "../../form/fun";
-import { boundsOf, timeline, viewsFor, type Moment } from "../../form/motion";
+import { boundsOf, timeline, viewsFor, type Moment, type View } from "../../form/motion";
 import { MUSCLE_INFO, type Muscle } from "../../form/muscles";
 import { FORM, type FormAnim, type Prop } from "../../form/poses";
 import { camera, dir, project, resolve, type Body, type Projected, type Vec } from "../../form/skeleton";
@@ -51,7 +51,8 @@ function BodyGroup({ g, lit, help }: { g: Group; lit: Set<Muscle>; help: Set<Mus
   const soft = g.regions.filter((r) => r.muscle && !lit.has(r.muscle) && help.has(r.muscle));
   return (
     <g>
-      {g.shapes.map((d, i) => <path key={`o${i}`} d={d} fill="none" stroke={g.far ? C.farLine : C.line} strokeWidth={2.2} strokeLinejoin="round" />)}
+      {/* Thin line where this part overlaps the body behind it; the heavy outer contour is drawn once, behind everything. */}
+      {g.shapes.map((d, i) => <path key={`o${i}`} d={d} fill="none" stroke={g.far ? C.farLine : C.line} strokeWidth={1.15} strokeLinejoin="round" />)}
       {g.shapes.map((d, i) => <path key={`f${i}`} d={d} fill={g.far ? C.skinFar : C.skin} />)}
       <g opacity={g.far ? 0.5 : 0.8} fill="none" stroke={C.stroke} strokeWidth={0.85} strokeLinecap="round" strokeLinejoin="round">
         {quiet.flatMap((r, i) => r.ink.map((d, j) => <path key={`q${i}-${j}`} d={d} />))}
@@ -85,7 +86,44 @@ const ellipse = (cx0: number, cy0: number, rx: number, ry: number, from = 0, to 
     return [cx0 + rx * Math.cos(a), cy0 + ry * Math.sin(a)];
   });
 
-/** A head with a real shape: skull, jaw, nose and ear in profile, an oval face from the front. */
+// ---------- the head ----------
+// Drawn in its own frame: x toward the face, y up the head, in body units (the skull is about
+// 18 tall). The outline is a profile and a front view, blended as the face turns to the camera.
+const HEAD_PROFILE: Vec[] = [
+  [-5.2, -9.2], [-8, -5.6], [-9.1, -1.2], [-8.8, 3.2], [-6.8, 7], [-3, 9.3], [1.4, 9.6], [5.2, 7.8],
+  [7.4, 4.6], [8.1, 2.4], [8.5, 1.6], [7.8, 0.7], [8.1, -0.4], [9.9, -2.8], [10.1, -3.4], [8.7, -3.8],
+  [8.5, -4.5], [8.9, -4.9], [8.2, -5.4], [8.6, -6], [7.8, -6.9], [8.3, -8.3], [7.4, -9.7], [5, -10.4],
+  [2.2, -10], [-1.6, -8.4],
+];
+const HEAD_FRONT: Vec[] = [
+  [0, 9.6], [-4.2, 8.8], [-7, 6.4], [-7.9, 2.8], [-8.5, 1.4], [-8.7, -0.6], [-8.2, -3], [-7.4, -3.6],
+  [-6.9, -5.8], [-5.2, -8.4], [-2.8, -10.1], [0, -10.6], [2.8, -10.1], [5.2, -8.4], [6.9, -5.8], [7.4, -3.6],
+  [8.2, -3], [8.7, -0.6], [8.5, 1.4], [7.9, 2.8], [7, 6.4], [4.2, 8.8],
+];
+const HEAD_N = 72;
+/** The distance from the head's centre to its outline, at evenly spaced angles. */
+function radial(poly: Vec[]): number[] {
+  return Array.from({ length: HEAD_N }, (_, i) => {
+    const a = (i / HEAD_N) * 2 * Math.PI;
+    const d: Vec = [Math.cos(a), Math.sin(a)];
+    let best = 0;
+    poly.forEach((p, k) => {
+      const q = poly[(k + 1) % poly.length];
+      const e: Vec = [q[0] - p[0], q[1] - p[1]];
+      const den = d[0] * e[1] - d[1] * e[0];
+      if (Math.abs(den) < 1e-9) return;
+      const t = (p[0] * e[1] - p[1] * e[0]) / den;
+      const u = (p[0] * d[1] - p[1] * d[0]) / den;
+      if (t > 0 && u >= -1e-6 && u <= 1 + 1e-6) best = Math.max(best, t);
+    });
+    return best;
+  });
+}
+const R_PROFILE = radial(HEAD_PROFILE);
+const R_FRONT = radial(HEAD_FRONT);
+const mixV = (a: Vec, b: Vec, k: number): Vec => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+
+/** A head with a real shape: brow, nose, lips and chin in profile, an oval face from the front. */
 function Head({ body, P, cam, wide, far }: { body: Body; P: Projected; cam: Cam; wide: boolean; far: boolean }) {
   const H = P.head;
   const A = body.angles;
@@ -102,24 +140,74 @@ function Head({ body, P, cam, wide, far }: { body: Body; P: Projected; cam: Cam;
   // Keep the face on the side it points to; from the front, any sideways axis will do.
   const side: Vec = [-up[1], up[0]];
   fwd = fl > 0.05 ? [fwd[0] / fl, fwd[1] / fl] : side[0] * fwd[0] + side[1] * fwd[1] < 0 ? [-side[0], -side[1]] : side;
-  const S = (pts: Vec[], squash = 1 - k) => pts.map(([x, y]) => addV(addV(H, fwd, x * squash + 0), up, y));
-  const mk = (pts: Vec[]) => `M${pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join("L")}Z`;
-  // Profile pieces (scaled flat as the face turns toward us) and front pieces (grow as it does).
-  const skull = S(ellipse(-1.8 * (1 - k), 2.2, 8.8 - 1.2 * k, 9.2), 1);
-  const face = S([[-3, -1], [5.6, 6.2], [7.4, 3.6], [7.6, 1.2], [10.6, -2.6], [8, -3.6], [8.4, -5.6], [7.6, -6.6], [8, -8.6], [6.4, -10.6], [3, -11], [-1.6, -8.4], [-3.6, -5]]);
-  const jaw = S(ellipse(0, -3.6, 6.2 * k, 7.6, 180, 360, 14), 1);
-  const ear = S(ellipse(-2.2, -0.6, 1.5, 2.6, 300, 420, 8));
-  // A small almond eye: in profile near the front of the face, from the front, centred.
-  const eyes = k > 0.6 ? [-3.1, 3.1].map((x) => S(ellipse(x, 1.2, 1.3, 0.7, 0, 360, 10), 1)) : [S(ellipse(5.2 * (1 - k), 1.2, 1.5, 0.75, 0, 360, 10), 1)];
+  const T = ([x, y]: Vec): Vec => addV(addV(H, fwd, x), up, y);
+  const str = (pts: Vec[]) => pts.map((p) => { const q = T(p); return `${q[0].toFixed(2)} ${q[1].toFixed(2)}`; }).join("L");
+  const closed = (pts: Vec[]) => `M${str(pts)}Z`;
+  const open = (pts: Vec[]) => `M${str(pts)}`;
+  // Seen from behind there is no face: blend toward the plain front oval instead.
+  const kk = away ? 1 : k;
+  const outline: Vec[] = R_PROFILE.map((rp, i) => {
+    const a = (i / HEAD_N) * 2 * Math.PI;
+    const r = rp + (R_FRONT[i] - rp) * kk;
+    return [r * Math.cos(a), r * Math.sin(a)];
+  });
   const line = far ? C.farLine : C.line;
-  const shapes = [mk(skull), mk(face), ...(k > 0.05 ? [mk(jaw)] : [])];
+  const dark: Vec = [0.5, 0.86]; // on screen: toward the lower right
+  const sa = (Math.atan2(dark[0] * up[0] + dark[1] * up[1], dark[0] * fwd[0] + dark[1] * fwd[1]) * 180) / Math.PI;
+  const rim = (deg: number, inset: number): Vec => {
+    const i = Math.round(((((deg % 360) + 360) % 360) / 360) * HEAD_N) % HEAD_N;
+    const [x, y] = outline[i];
+    return [x * inset, y * inset];
+  };
+  const shadeArc: Vec[] = [
+    ...Array.from({ length: 15 }, (_, i) => rim(sa - 75 + (150 * i) / 14, 0.99)),
+    ...Array.from({ length: 15 }, (_, i) => rim(sa + 75 - (150 * i) / 14, 0.99 - 0.22 * Math.sin((Math.PI * i) / 14))),
+  ];
+  // Features slide from their profile place to their front place as the face turns.
+  const at = (prof: Vec, front: Vec) => mixV(prof, front, k);
+  const eye = (c: Vec, w: number) => ellipse(c[0], c[1], w, 0.62, 0, 360, 12);
+  const near = at([6.1, 0.5], [3.1, 0.5]);
+  const farEye = at([8.6, 0.5], [-3.1, 0.5]);
+  const eyeW = 1.05 + 0.35 * k;
+  const brow = (a: Vec, b: Vec): Vec[] => [a, mixV(a, b, 0.5).map((v, i) => v + (i ? 0.35 : 0)) as Vec, b];
+  const mouth: Vec[] = [at([7.1, -5.35], [-2.1, -5.7]), at([7.6, -5.5], [0, -5.95]), at([8.3, -5.3], [2.1, -5.7])];
+  const ink = { fill: "none", stroke: C.stroke, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
   return (
     <g>
-      {shapes.map((d, i) => <path key={`o${i}`} d={d} fill="none" stroke={line} strokeWidth={2.4} strokeLinejoin="round" />)}
-      {shapes.map((d, i) => <path key={`f${i}`} d={d} fill={far ? C.skinFar : C.skin} />)}
-      {!away && k < 0.7 && <path d={`M${ear.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join("L")}`} fill="none" stroke={C.stroke} strokeWidth={0.85} strokeLinecap="round" />}
-      {!away && eyes.map((e, i) => <path key={`e${i}`} d={mk(e)} fill={C.line} />)}
-      <path d={mk(S(ellipse(-1.8 * (1 - k), 2.2, 8.8 - 1.2 * k, 9.2, 200, 330, 12), 1))} fill="none" stroke={C.shade} strokeWidth={2.6} opacity={0.3} />
+      <path d={closed(outline)} fill="none" stroke={line} strokeWidth={2.4} strokeLinejoin="round" />
+      <path d={closed(outline)} fill={far ? C.skinFar : C.skin} />
+      {/* Shadow: a crescent on the side away from the light (which comes from the upper left). */}
+      <path d={closed(shadeArc)} fill={C.shade} opacity={0.3} />
+      {!away && (
+        <g opacity={far ? 0.6 : 1}>
+          {k < 0.75 && (
+            // Ear: rim and inner fold, behind the jaw.
+            <g {...ink} strokeWidth={0.8} opacity={1 - k}>
+              <path d={open(ellipse(-2.4, -1.2, 1.9, 3, 70, 290, 12))} />
+              <path d={open(ellipse(-2.2, -1.3, 0.8, 1.5, 90, 250, 8))} />
+            </g>
+          )}
+          {k < 0.8 && <path d={open([[-0.8, -4.6], [1.6, -7.2], [4.6, -9.4]])} {...ink} strokeWidth={0.6} opacity={0.55 * (1 - k)} />}
+          {/* Eye socket shade, eye, upper lid and brow. */}
+          <path d={closed(ellipse(near[0] - 0.2, near[1] + 0.5, 1.9, 1.3, 0, 360, 12))} fill={C.shade} opacity={0.25} />
+          <path d={closed(eye(near, eyeW))} fill={C.line} />
+          <path d={open(brow(at([4.6, 2.3], [1.2, 2.3]), at([8.1, 2.1], [5, 2.1])))} {...ink} strokeWidth={0.95} />
+          {k > 0.45 && (
+            <g opacity={Math.min(1, (k - 0.45) * 3)}>
+              <path d={closed(ellipse(farEye[0] + 0.2, farEye[1] + 0.5, 1.9, 1.3, 0, 360, 12))} fill={C.shade} opacity={0.25} />
+              <path d={closed(eye(farEye, eyeW))} fill={C.line} />
+              <path d={open(brow(at([8.4, 2.1], [-1.2, 2.3]), at([9, 2], [-5, 2.1])))} {...ink} strokeWidth={0.95} />
+            </g>
+          )}
+          {/* Nose: the wing of the nostril in profile, the bridge and base from the front. */}
+          {k < 0.6 ? (
+            <path d={open(ellipse(8.3 + 0.0, -3.1, 0.9, 0.7, 100, 280, 8))} {...ink} strokeWidth={0.7} />
+          ) : (
+            <path d={open([[0.4, 0.4], [0.9, -2.6], [0.2, -3.5], [-1, -3.3]])} {...ink} strokeWidth={0.75} opacity={k} />
+          )}
+          <path d={open(mouth)} {...ink} strokeWidth={0.8} />
+        </g>
+      )}
     </g>
   );
 }
@@ -134,10 +222,10 @@ const gripsOf = (props: Prop[]): Grip[] =>
   );
 
 /** The body, with `mid` (whatever the hands hold) slotted in behind the near arm and in front of the far one. */
-function Figure({ m, muscles, help = [], view, wide, props, mid }: { m: Moment; muscles: Muscle[]; help?: Muscle[]; view: View3; wide: boolean; props: Prop[]; mid: ReactElement }) {
+function Figure({ m, muscles, help = [], view, wide, props, mid, breath = 0 }: { m: Moment; muscles: Muscle[]; help?: Muscle[]; view: View3; wide: boolean; props: Prop[]; mid: ReactElement; breath?: number }) {
   const weight = props.some((p) => p.kind === "weight");
   const body = m.body;
-  const { P, groups } = anatomy(body, view.yaw, view.pitch, wide, gripsOf(props));
+  const { P, groups } = anatomy(body, view.yaw, view.pitch, wide, gripsOf(props), breath);
   const cam = camera(view.yaw, view.pitch);
   const lit = new Set(muscles);
   const helping = new Set(help);
@@ -149,6 +237,12 @@ function Figure({ m, muscles, help = [], view, wide, props, mid }: { m: Moment; 
     headDrawn = true;
     els.push(<Head key="head" body={body} P={P} cam={cam} wide={wide} far={false} />);
   };
+  // Comic inking: one heavy line round the whole figure, drawn first so only the outside shows.
+  els.push(
+    <g key="contour" fill="none" stroke={C.line} strokeWidth={2.8} strokeLinejoin="round" pointerEvents="none">
+      {groups.flatMap((g) => g.shapes.map((d, i) => <path key={`${g.key}${i}`} d={d} />))}
+    </g>,
+  );
   let midDrawn = false;
   for (const g of groups) {
     if (!headDrawn && g.key !== "torso" && g.depth > headDepth && els.length > 0) head();
@@ -333,9 +427,46 @@ function usePrefersReducedMotion() {
 const SHOUT_EVERY = 4.6;
 const SHOUT_FOR = 1.9;
 const hasAngle = (anim: FormAnim) => !!(anim.turn || anim.tilt);
+/** Seconds for one slow breath in and out. */
+const BREATH_EVERY = 3.6;
+/** How far a drag can turn the body either way, in degrees. */
+const SPIN_MAX = 70;
+const canSpin = (anim: FormAnim) => anim.view !== "front";
+/** Every camera the figure might be seen from, so the frame fits all of them. */
+const allViews = (anim: FormAnim): View[] =>
+  canSpin(anim) ? viewsFor(anim).flatMap(([y, p]) => [-SPIN_MAX, -35, 0, 35, SPIN_MAX].map((d): View => [y + d, p])) : viewsFor(anim);
+
+/** Area of a closed "M x y L x y ... Z" outline. */
+function areaOf(d: string): number {
+  const n = d.match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
+  let a = 0;
+  for (let i = 0; i + 3 < n.length; i += 2) a += n[i] * n[i + 3] - n[i + 2] * n[i + 1];
+  if (n.length >= 4) a += n[n.length - 2] * n[1] - n[0] * n[n.length - 1];
+  return Math.abs(a) / 2;
+}
+
+/** The turn (added to the move's own view) that shows a muscle best, preferring small turns. */
+function bestSpinFor(body: Body, base: View3, muscle: Muscle, wide: boolean, grips: Grip[]): number {
+  let best = 0;
+  let bestScore = -1;
+  for (let d = -SPIN_MAX; d <= SPIN_MAX; d += 10) {
+    const { groups } = anatomy(body, base.yaw + d, base.pitch, wide, grips);
+    const area = groups
+      .filter((g) => !g.far)
+      .flatMap((g) => g.regions)
+      .filter((r) => r.muscle === muscle)
+      .reduce((sum, r) => sum + areaOf(r.d), 0);
+    const score = area * (1 - Math.abs(d) / 400);
+    if (score > bestScore + 1e-6) {
+      bestScore = score;
+      best = d;
+    }
+  }
+  return best;
+}
 const viewAt = (anim: FormAnim, k: number): View3 => (anim.view === "front" ? { yaw: 0, pitch: 0 } : { yaw: (anim.turn ?? 0) * k, pitch: (anim.tilt ?? 0) * k });
 
-export function FormFigure({ stepId, label, muscles: only, playing = true, chosen = false, speed = 1, turned = true, chatty = false, className }: {
+export function FormFigure({ stepId, label, muscles: only, playing = true, chosen = false, speed = 1, turned = true, spin = 0, snap = false, chatty = false, className }: {
   stepId: string;
   label: string;
   /** Muscles to light up; defaults to all the move works. */
@@ -346,6 +477,10 @@ export function FormFigure({ stepId, label, muscles: only, playing = true, chose
   speed?: number;
   /** For moves that need it, look from the other angle (default) rather than straight from the side. */
   turned?: boolean;
+  /** Extra turn of the body, in degrees (from dragging or a muscle tap). */
+  spin?: number;
+  /** Follow `spin` exactly (while dragging) instead of easing toward it. */
+  snap?: boolean;
   /** Let the figure shout tips in speech bubbles. */
   chatty?: boolean;
   className?: string;
@@ -353,7 +488,7 @@ export function FormFigure({ stepId, label, muscles: only, playing = true, chose
   const anim = FORM[stepId];
   const reduced = usePrefersReducedMotion();
   const tl = useMemo(() => (anim ? timeline(anim) : undefined), [anim]);
-  const box = useMemo<Box>(() => (anim && tl ? boundsOf(anim, tl, viewsFor(anim)) : [0, 0, 1, 1]), [anim, tl]);
+  const box = useMemo<Box>(() => (anim && tl ? boundsOf(anim, tl, allViews(anim)) : [0, 0, 1, 1]), [anim, tl]);
   const target = anim && hasAngle(anim) && turned ? 1 : 0;
   const [time, setTime] = useState(0);
   // 0 = plain side view, 1 = the move's other angle; eased in between.
@@ -362,7 +497,33 @@ export function FormFigure({ stepId, label, muscles: only, playing = true, chose
   const ref = useRef<SVGSVGElement>(null);
   const targetRef = useRef(target);
   targetRef.current = target;
+  const [spinNow, setSpinNow] = useState(spin);
+  const spinRef = useRef(spin);
+  spinRef.current = spin;
   const still = reduced && !chosen;
+
+  // The body turns smoothly toward a new spin, or follows a finger exactly while dragging.
+  useEffect(() => {
+    if (snap || still) {
+      setSpinNow(spin);
+      return;
+    }
+    let raf = 0;
+    let last = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      let done = false;
+      setSpinNow((a) => {
+        const next = a + (spinRef.current - a) * Math.min(1, dt * 6);
+        done = Math.abs(spinRef.current - next) < 0.2;
+        return done ? spinRef.current : next;
+      });
+      if (!done) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [spin, snap, still]);
   const animate = playing && !still && visible;
 
   useEffect(() => {
@@ -425,7 +586,8 @@ export function FormFigure({ stepId, label, muscles: only, playing = true, chose
   const sinceShout = time % SHOUT_EVERY;
   const shout = chatty && !still && time > 1.2 && sinceShout < SHOUT_FOR && m.effort > 0.5 ? shouts[Math.floor(time / SHOUT_EVERY) % shouts.length] : undefined;
   const wide = anim.view === "front";
-  const view = viewAt(anim, angle);
+  const base = viewAt(anim, angle);
+  const view = canSpin(anim) ? { ...base, yaw: base.yaw + spinNow } : base;
   const head = project(m.body, view.yaw, view.pitch).head;
   return (
     <svg
@@ -436,7 +598,7 @@ export function FormFigure({ stepId, label, muscles: only, playing = true, chose
       aria-label={`${label}, drawn${animate ? " and moving" : ""}. Works: ${names}${helpNames ? `; helped by ${helpNames}` : ""}.`}
     >
       <Props props={anim.props} box={box} layer="back" view={view} />
-      <Figure m={m} muscles={muscles} help={help} view={view} wide={wide} props={anim.props} mid={<Props props={anim.props} box={box} layer="mid" view={view} />} />
+      <Figure m={m} muscles={muscles} help={help} view={view} wide={wide} props={anim.props} breath={still ? 0 : (1 - Math.cos((time * 2 * Math.PI) / BREATH_EVERY)) / 2} mid={<Props props={anim.props} box={box} layer="mid" view={view} />} />
       {shout && <Bubble text={shout} head={head} box={box} age={sinceShout} />}
     </svg>
   );
@@ -452,29 +614,87 @@ export function FormViewer({ stepId, label, compact }: { stepId: string; label: 
   const [slow, setSlow] = useState(false);
   const [turned, setTurned] = useState(true);
   const [focus, setFocus] = useState<Muscle | null>(null);
+  const [spin, setSpin] = useState(0);
+  const drag = useRef<{ x: number; from: number; moved: boolean } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const still = useMemo(() => (anim ? timeline(anim).still.body : undefined), [anim]);
   if (!anim) return null;
+  const spinnable = canSpin(anim);
+  const clampSpin = (v: number) => Math.max(-SPIN_MAX, Math.min(SPIN_MAX, v));
+  const pick = (x: Muscle | null) => {
+    setFocus(x);
+    if (!x || !spinnable || !still) return;
+    // Turn the body so the chosen muscle faces us.
+    const base = viewAt(anim, hasAngle(anim) && turned ? 1 : 0);
+    setSpin(bestSpinFor(still, base, x, false, gripsOf(anim.props)));
+  };
   const btn = "min-h-9 rounded-lg px-2.5 text-xs font-600";
   return (
     <div>
-      <div className="relative overflow-hidden rounded-2xl bg-bg/70 ring-1 ring-line">
-        <FormFigure stepId={stepId} label={label} playing={playing} chosen={chosen} speed={slow ? 0.45 : 1} turned={turned} chatty muscles={focus ? [focus] : undefined} className={compact ? "max-h-56" : "max-h-80"} />
-        <div className="absolute right-2 bottom-2 flex gap-1.5">
-          {(anim.turn || anim.tilt) && (
-            <button type="button" onClick={() => setTurned((v) => !v)} aria-pressed={!turned} className={cx(btn, "bg-raised/90 text-mute")}>
-              {turned ? "Plain side view" : "Other angle"}
-            </button>
-          )}
-          <button type="button" onClick={() => setSlow((v) => !v)} aria-pressed={slow} className={cx(btn, slow ? "bg-amber text-bg" : "bg-raised/90 text-mute")}>
-            Slow
+      <div
+        className={cx("relative overflow-hidden rounded-2xl bg-bg/70 ring-1 ring-line", spinnable && "cursor-grab touch-pan-y select-none focus-visible:outline-2 focus-visible:outline-amber", dragging && "cursor-grabbing")}
+        {...(spinnable
+          ? {
+              tabIndex: 0,
+              "aria-label": "Drawing. Use the left and right arrow keys to turn the body.",
+              onKeyDown: (e: KeyboardEvent) => {
+                if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                  e.preventDefault();
+                  setSpin((v) => clampSpin(v + (e.key === "ArrowLeft" ? -15 : 15)));
+                }
+              },
+              onPointerDown: (e: PointerEvent) => {
+                if ((e.target as HTMLElement).closest("button")) return;
+                drag.current = { x: e.clientX, from: spin, moved: false };
+              },
+              onPointerMove: (e: PointerEvent) => {
+                const d = drag.current;
+                if (!d) return;
+                const dx = e.clientX - d.x;
+                if (!d.moved && Math.abs(dx) < 6) return;
+                if (!d.moved) {
+                  d.moved = true;
+                  setDragging(true);
+                  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                }
+                setSpin(clampSpin(d.from + dx * 0.6));
+              },
+              onPointerUp: () => {
+                drag.current = null;
+                setDragging(false);
+              },
+              onPointerCancel: () => {
+                drag.current = null;
+                setDragging(false);
+              },
+            }
+          : {})}
+      >
+        <FormFigure stepId={stepId} label={label} playing={playing} chosen={chosen} speed={slow ? 0.45 : 1} turned={turned} spin={spin} snap={dragging} chatty muscles={focus ? [focus] : undefined} className={compact ? "max-h-56" : "max-h-80"} />
+      </div>
+      <div className="mt-1.5 flex flex-wrap justify-end gap-1.5">
+        {(anim.turn || anim.tilt) && (
+          <button type="button" onClick={() => { setTurned((v) => !v); setSpin(0); }} aria-pressed={!turned} className={cx(btn, "bg-raised/90 text-mute")}>
+            {turned ? "Plain side view" : "Other angle"}
           </button>
-          <button type="button" onClick={() => { setChosen(true); setPlaying((v) => !v); }} className={cx(btn, "bg-raised/90 text-chalk")} aria-label={playing ? "Pause the drawing" : "Play the drawing"}>
-            {playing ? "Pause" : "Play"}
+        )}
+        {spinnable && spin !== 0 && !hasAngle(anim) && (
+          <button type="button" onClick={() => setSpin(0)} className={cx(btn, "bg-raised/90 text-mute")}>
+            Side view
           </button>
-        </div>
+        )}
+        <button type="button" onClick={() => setSlow((v) => !v)} aria-pressed={slow} className={cx(btn, slow ? "bg-amber text-bg" : "bg-raised/90 text-mute")}>
+          Slow
+        </button>
+        <button type="button" onClick={() => { setChosen(true); setPlaying((v) => !v); }} className={cx(btn, "bg-raised/90 text-chalk")} aria-label={playing ? "Pause the drawing" : "Play the drawing"}>
+          {playing ? "Pause" : "Play"}
+        </button>
       </div>
       {anim.note && turned && <p className="mt-2 text-xs text-mute">{anim.note}</p>}
       <div className="mt-2">
-        <p className="mb-1.5 text-xs text-mute">{focus ? MUSCLE_INFO[focus].where : "Bright: doing most of the work. Pale: helping. Tap one to see just that one."}</p>
+        <p className="mb-1.5 text-xs text-mute">
+          {focus ? MUSCLE_INFO[focus].where : `Bright: doing most of the work. Pale: helping. Tap one to see just that one${spinnable ? ", or drag the drawing to turn it" : ""}.`}
+        </p>
         {([["Main", anim.muscles, true], ["Helping", anim.help, false]] as const).map(([title, list, main]) =>
           list.length ? (
             <div key={title} className="mb-2">
@@ -485,7 +705,7 @@ export function FormViewer({ stepId, label, compact }: { stepId: string; label: 
                   key={x}
                   type="button"
                   aria-pressed={focus === x}
-                  onClick={() => setFocus(focus === x ? null : x)}
+                  onClick={() => pick(focus === x ? null : x)}
                   className={cx(
                     "min-h-9 rounded-full border px-3 text-sm",
                     focus === x ? "border-amber bg-amber/20 text-amber" : main ? "border-amber/50 text-chalk" : "border-dashed border-line text-mute",

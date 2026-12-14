@@ -6,7 +6,7 @@ import { FORM } from "./poses";
 import { anatomy, regionsFor } from "./anatomy";
 import { shoutsFor, skillOf, wrap } from "./fun";
 import { boundsOf, effortOf, timeline, viewsFor } from "./motion";
-import { angleTo, blend, dir, flow, jointsOf, lerpAngle, project, reach, resolve, type Pose } from "./skeleton";
+import { angleTo, blend, dir, flow, jointsOf, lerpAngle, project, reach, resolve, swing, type Pose } from "./skeleton";
 
 const close = (a: number, b: number, tol = 0.01) => expect(Math.abs(a - b)).toBeLessThan(tol);
 
@@ -223,5 +223,24 @@ describe("balance", () => {
     const after = balanceErrors({ frames: [{ p: settle(tipping, props) }], props, muscles: [], help: [] })[0].off;
     expect(before).toBeGreaterThan(3);
     expect(after).toBeLessThan(0.5);
+  });
+});
+
+describe("follow-through and breathing", () => {
+  it("swings a little past the end and settles exactly on it", () => {
+    expect(swing(0, 0.04)).toBe(0);
+    expect(swing(1, 0.04)).toBeCloseTo(1, 9);
+    const peak = Math.max(...Array.from({ length: 50 }, (_, i) => swing(0.6 + (i / 50) * 0.4, 0.04)));
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThan(1.05);
+  });
+  it("fills the chest out when breathing in", () => {
+    const b = resolve({ anchor: "ankle", at: [0, -3], torso: 0, arm: [180, 180], leg: [180, 180], foot: 90 }).body;
+    const width = (breath: number) => {
+      const torso = anatomy(b, 0, 0, false, [], breath).groups.find((g) => g.key === "torso")!;
+      const xs = torso.shapes[0].match(/-?\d+(\.\d+)?/g)!.map(Number).filter((_, i) => i % 2 === 0);
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    expect(width(1)).toBeGreaterThan(width(0));
   });
 });

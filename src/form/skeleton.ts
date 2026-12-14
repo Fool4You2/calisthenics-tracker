@@ -25,10 +25,10 @@ export const LEN = {
   head: 10.5, // radius
   upperArm: 31,
   foreArm: 26,
-  hand: 9,
+  hand: 13,
   thigh: 43,
   shin: 43,
-  foot: 12,
+  foot: 16,
 } as const;
 
 export const ARM = LEN.upperArm + LEN.foreArm;
@@ -326,6 +326,16 @@ export const flow = (t: number) => ({
   limbs: ease(clamp01((t - 0.1) / 0.82)),
   head: ease(clamp01((t - 0.18) / 0.82)),
 });
+/**
+ * Follow-through: a free-swinging arm or leg carries a little past where it is going and settles
+ * back, and the head nods a little more. Only for angles, never for where a hand or foot is placed.
+ */
+export const swing = (x: number, amount: number) => {
+  const u = clamp01((x - 0.7) / 0.3);
+  return ease(clamp01(x / 0.82)) + amount * Math.sin(Math.PI * u) ** 2;
+};
+const LIMB_FOLLOW = 0.035;
+const HEAD_FOLLOW = 0.06;
 const CORE_KEYS = new Set<string>(["torso", "bend", "pro", "up"]);
 
 /** Which way a limb's middle joint bends: +1 toward `normal`, -1 away, undefined when straight. */
@@ -348,9 +358,11 @@ export function blend(poseA: Pose, poseB: Pose, t: number, wide = false): Body {
   const A = resolve(pa, wide).body;
   const B = resolve(pb, wide).body;
   const k = flow(t);
+  const limbAngle = swing(clamp01((t - 0.1) / 0.82), LIMB_FOLLOW);
+  const headAngle = swing(clamp01((t - 0.18) / 0.82), HEAD_FOLLOW);
   const angles = {} as Angles;
   for (const key of ANGLE_KEYS) {
-    const kk = key === "head" ? k.head : CORE_KEYS.has(key) ? k.core : k.limbs;
+    const kk = key === "head" ? headAngle : CORE_KEYS.has(key) ? k.core : AMOUNTS.has(key) ? k.limbs : limbAngle;
     angles[key] = AMOUNTS.has(key) ? lerp(A.angles[key], B.angles[key], kk) : lerpAngle(A.angles[key], B.angles[key], kk);
   }
   let hip = lerpV(A.hip, B.hip, k.core);
