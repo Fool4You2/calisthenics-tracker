@@ -1,0 +1,374 @@
+import { useEffect, useRef, useState } from "react";
+import { EQUIPMENT_LABELS, SKILLS } from "../../data/skills";
+import { SCHEDULE_LABELS } from "../../data/templates";
+import { db, resetAll } from "../../db/db";
+import { exportData, importData } from "../../db/backup";
+import { DAYS, type Equipment, type SessionTemplate, type TemplateItem } from "../../engine/types";
+import { saveSettings, updateSkill } from "../actions";
+import { Button, ConfirmSheet, cx, Field, Page, Panel, Section } from "../components/ui";
+import { stepLabel, useApp } from "../data";
+import { href } from "../router";
+
+function NumberSetting({ label, value, onSave, hint, min = 0 }: { label: string; value: number; onSave: (n: number) => void; hint?: string; min?: number }) {
+  const [v, setV] = useState(String(value));
+  useEffect(() => {
+    setV(String(value));
+  }, [value]);
+  return (
+    <Field label={label} hint={hint}>
+      <input
+        inputMode="decimal"
+        value={v}
+        onChange={(e) => setV(e.target.value)}
+        onBlur={() => {
+          const n = Number(v.replace(",", "."));
+          if (!Number.isNaN(n) && n >= min) onSave(n);
+          else setV(String(value));
+        }}
+      />
+    </Field>
+  );
+}
+
+export function SettingsScreen({ section }: { section?: string }) {
+  const data = useApp();
+  const { settings } = data;
+  useEffect(() => {
+    if (section) document.getElementById(`s-${section}`)?.scrollIntoView();
+  }, [section]);
+  const [sound, setSound] = useState(localStorage.getItem("calis.sound") !== "off");
+
+  return (
+    <Page title="Settings" back="/more">
+      <Section title="Training rules">
+        <Panel>
+          <Field label="Focus skill" hint="Gets your best energy (T2). One at a time.">
+            <select
+              value={settings.focusSkillId}
+              onChange={async (e) => {
+                const s = data.skillById.get(e.target.value);
+                if (!s) return;
+                for (const o of data.skills.filter((x) => x.priority === "focus" && x.id !== s.id)) await updateSkill(o.id, { priority: "secondary" });
+                await updateSkill(s.id, { priority: "focus", active: true });
+                await saveSettings({ focusSkillId: s.id });
+              }}
+            >
+              <option value="">None</option>
+              {data.skills.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </Field>
+          <div className="grid grid-cols-2 gap-x-3">
+            <NumberSetting label="Max active strength skills" value={settings.maxActiveStrengthSkills} min={1} onSave={(n) => saveSettings({ maxActiveStrengthSkills: Math.round(n) })} />
+            <NumberSetting label="Clean sessions to achieve" value={settings.achieveAfterCleanSessions} min={1} onSave={(n) => saveSettings({ achieveAfterCleanSessions: Math.round(n) })} />
+            <NumberSetting label="Deload every N weeks" value={settings.deloadEveryWeeks} hint="0 turns deloads off" onSave={(n) => saveSettings({ deloadEveryWeeks: Math.round(n) })} />
+            <NumberSetting label="Rest timer (seconds)" value={settings.restTimerSec} min={10} onSave={(n) => saveSettings({ restTimerSec: Math.round(n) })} />
+          </div>
+          <Field label="Program start (deload cycle counts from this week)">
+            <input type="date" value={settings.programStartDate} onChange={(e) => e.target.value && saveSettings({ programStartDate: e.target.value })} />
+          </Field>
+          <label className="flex min-h-11 items-center gap-3">
+            <input
+              type="checkbox"
+              checked={sound}
+              onChange={(e) => {
+                setSound(e.target.checked);
+                localStorage.setItem("calis.sound", e.target.checked ? "on" : "off");
+              }}
+            />
+            Timer beeps (useful when you can't see the screen upside down)
+          </label>
+        </Panel>
+      </Section>
+
+      <Section title="Goals" className="scroll-mt-20">
+        <span id="s-goals" />
+        <Panel>
+          <Field label='What "handstand push-up" means to you'>
+            <select
+              value={settings.hspuMeaning}
+              onChange={(e) => {
+                const m = e.target.value as typeof settings.hspuMeaning;
+                const milestone = m === "freestanding"
+                  ? { ...settings.milestone, id: "HSU8", label: "Freestanding HSPU" }
+                  : { ...settings.milestone, id: "HSU5", label: "Full-range wall HSPU" };
+                void saveSettings({ hspuMeaning: m, milestone });
+              }}
+            >
+              <option value="unconfirmed">Not decided (wall reps by default)</option>
+              <option value="wall">Full-range wall reps</option>
+              <option value="freestanding">Freestanding reps</option>
+              <option value="both">Both: wall first, then freestanding</option>
+            </select>
+          </Field>
+          <div className="grid grid-cols-2 gap-x-3">
+            <Field label="Milestone start"><input type="date" value={settings.milestone.startDate} onChange={(e) => e.target.value && saveSettings({ milestone: { ...settings.milestone, startDate: e.target.value } })} /></Field>
+            <Field label="Milestone target"><input type="date" value={settings.milestone.targetDate} onChange={(e) => e.target.value && saveSettings({ milestone: { ...settings.milestone, targetDate: e.target.value } })} /></Field>
+          </div>
+          <NumberSetting label="Target bodyweight (kg)" value={settings.targetWeightKg} min={30} onSave={(n) => saveSettings({ targetWeightKg: n })} />
+        </Panel>
+      </Section>
+
+      <Section title="Equipment">
+        <span id="s-equipment" />
+        <Panel>
+          <p className="mb-2 text-sm text-mute">Skills that need rings or a pole stay inactive until you confirm access.</p>
+          {(Object.keys(EQUIPMENT_LABELS) as Equipment[]).map((k) => {
+            const v = settings.equipment[k];
+            return (
+              <div key={k} className="flex min-h-12 items-center justify-between gap-2">
+                <span>{EQUIPMENT_LABELS[k]}</span>
+                <div className="flex overflow-hidden rounded-xl border border-line" role="radiogroup" aria-label={EQUIPMENT_LABELS[k]}>
+                  {([["Yes", true], ["No", false], ["Unsure", null]] as const).map(([label, val]) => (
+                    <button
+                      key={label}
+                      role="radio"
+                      aria-checked={v === val || (val === null && v === undefined)}
+                      onClick={() => saveSettings({ equipment: { ...settings.equipment, [k]: val } })}
+                      className={cx("min-h-10 px-3 text-sm font-600", v === val || (val === null && v === undefined) ? "bg-raised text-chalk" : "text-mute")}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </Panel>
+      </Section>
+
+      <Section title="Weekly schedule">
+        <Panel>
+          {DAYS.map((d) => (
+            <div key={d} className="mb-2 flex items-center gap-3">
+              <span className="num w-10 text-lg font-600">{d}</span>
+              <select
+                aria-label={`${d} session`}
+                value={settings.schedule[d]}
+                onChange={(e) => saveSettings({ schedule: { ...settings.schedule, [d]: e.target.value } })}
+              >
+                {data.templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                {Object.entries(SCHEDULE_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </div>
+          ))}
+          <p className="text-sm text-mute">Plus 5-10 minutes of handstand balance practice every day, tracked on Today.</p>
+        </Panel>
+      </Section>
+
+      <Section title="Session templates">
+        {data.templates.map((t) => <TemplateEditor key={t.id} template={t} />)}
+      </Section>
+
+      <Section title="Skill criteria">
+        <span id="s-criteria" />
+        <Panel>
+          <p className="mb-3 text-sm text-mute">Open a skill, tap a step, then "Edit criterion" to change targets, sets, cues or whether a rung is optional.</p>
+          <ul className="grid grid-cols-2 gap-2">
+            {data.skills.map((s) => (
+              <li key={s.id}><a className="block rounded-xl bg-raised px-3 py-2.5 text-sm" href={href(`/skill/${s.id}`)}>{s.name}</a></li>
+            ))}
+          </ul>
+        </Panel>
+      </Section>
+
+      <Section title="Weekly habit targets">
+        <Panel>
+          {data.habits.filter((h) => h.frequency === "weekly").map((h) => (
+            <NumberSetting key={h.id} label={h.name} value={h.weeklyTarget ?? 1} min={1} onSave={(n) => db.habits.update(h.id, { weeklyTarget: Math.round(n) })} />
+          ))}
+        </Panel>
+      </Section>
+
+      <DataSection />
+    </Page>
+  );
+}
+
+const BLOCKS: TemplateItem["block"][] = ["Warm-up", "Skills", "Strength", "Core", "Mobility"];
+
+function TemplateEditor({ template }: { template: SessionTemplate }) {
+  const data = useApp();
+  const [open, setOpen] = useState(false);
+  const save = (items: TemplateItem[], patch: Partial<SessionTemplate> = {}) => db.templates.put({ ...template, ...patch, items });
+  const steps = data.skills.flatMap((s) => s.steps);
+  const items = template.items;
+  const move = (i: number, d: number) => {
+    const n = [...items];
+    const [x] = n.splice(i, 1);
+    n.splice(i + d, 0, x);
+    void save(n);
+  };
+
+  return (
+    <Panel className="mb-2">
+      <button className="flex min-h-11 w-full items-center justify-between text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="font-600">{template.name}</span>
+        <span className="text-sm text-mute">{open ? "Close" : `Edit ${items.length} items`}</span>
+      </button>
+      {open && (
+        <div className="mt-3">
+          <Field label="Name"><input defaultValue={template.name} onBlur={(e) => save(items, { name: e.target.value || template.name })} /></Field>
+          <ul className="space-y-3">
+            {items.map((it, i) => (
+              <li key={`${i}-${it.exercise}`} className="rounded-xl bg-raised p-3">
+                <div className="mb-2 grid grid-cols-[1fr_7rem] gap-2">
+                  <input aria-label="Exercise" defaultValue={it.exercise} onBlur={(e) => save(items.map((x, k) => (k === i ? { ...x, exercise: e.target.value } : x)))} />
+                  <input aria-label="Prescription" defaultValue={it.prescription} placeholder="3 x 10" onBlur={(e) => save(items.map((x, k) => (k === i ? { ...x, prescription: e.target.value } : x)))} />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <select aria-label="Block" value={it.block} onChange={(e) => save(items.map((x, k) => (k === i ? { ...x, block: e.target.value as TemplateItem["block"] } : x)))}>
+                    {BLOCKS.map((b) => <option key={b}>{b}</option>)}
+                  </select>
+                  <select
+                    aria-label="Tracks as"
+                    value={it.stepId ?? ""}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      const patch: Partial<TemplateItem> =
+                        v === "" ? { stepId: undefined, metric: undefined }
+                        : v === "free:reps" ? { stepId: `free:${it.exercise}`, metric: "reps" }
+                        : v === "free:hold" ? { stepId: `free:${it.exercise}`, metric: "hold_s" }
+                        : { stepId: v, metric: undefined };
+                      void save(items.map((x, k) => (k === i ? { ...x, ...patch } : x)));
+                    }}
+                  >
+                    <option value="">Checkbox only</option>
+                    <option value="free:reps">Own exercise (reps)</option>
+                    <option value="free:hold">Own exercise (hold)</option>
+                    {it.stepId?.startsWith("free:") && <option value={it.stepId}>{stepLabel(data, it.stepId)} (own)</option>}
+                    {steps.map((s) => <option key={s.id} value={s.id}>{s.id} {s.name}</option>)}
+                  </select>
+                </div>
+                <div className="mt-1 flex justify-end gap-1">
+                  <button className="min-h-10 px-2 text-sm text-mute disabled:opacity-30" disabled={i === 0} onClick={() => move(i, -1)}>Move up</button>
+                  <button className="min-h-10 px-2 text-sm text-mute disabled:opacity-30" disabled={i === items.length - 1} onClick={() => move(i, 1)}>Move down</button>
+                  <button className="min-h-10 px-2 text-sm text-coral" onClick={() => save(items.filter((_, k) => k !== i))}>Remove</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <Button className="mt-3 w-full" onClick={() => save([...items, { block: "Strength", exercise: "New exercise", prescription: "" }])}>Add item</Button>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function DataSection() {
+  const data = useApp();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pendingImport, setPendingImport] = useState<unknown>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmLibrary, setConfirmLibrary] = useState(false);
+
+  const doExport = async () => {
+    const backup = await exportData(db);
+    const name = `calisthenics-backup-${data.today}.json`;
+    const blob = new Blob([JSON.stringify(backup, null, 1)], { type: "application/json" });
+    const file = new File([blob], name, { type: "application/json" });
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: name });
+        setMsg({ ok: true, text: "Backup exported." });
+        return;
+      } catch (e) {
+        if ((e as Error).name === "AbortError") return;
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    setMsg({ ok: true, text: "Backup exported." });
+  };
+
+  return (
+    <Section title="Backup and data">
+      <span id="s-data" />
+      <Panel>
+        <p className="mb-3 text-sm text-mute">
+          Your data lives only on this device: {data.entries.length} sessions, {data.body.length} weigh-ins. Export a backup regularly, and before deleting the app.
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="primary" onClick={doExport}>Export backup</Button>
+          <Button onClick={() => fileRef.current?.click()}>Import backup</Button>
+        </div>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (!f) return;
+            try {
+              setPendingImport(JSON.parse(await f.text()));
+            } catch {
+              setMsg({ ok: false, text: "That file isn't valid JSON. Choose a backup exported from this app." });
+            }
+          }}
+        />
+        {msg && <p className={cx("mt-2 text-sm", msg.ok ? "text-sage" : "text-coral")} role="status">{msg.text}</p>}
+        <div className="mt-5 space-y-2 border-t border-line pt-4">
+          <Button className="w-full" onClick={() => setConfirmLibrary(true)}>Restore default skill library</Button>
+          <Button variant="danger" className="w-full" onClick={() => setConfirmReset(true)}>Reset everything</Button>
+        </div>
+      </Panel>
+
+      <ConfirmSheet
+        open={pendingImport !== null}
+        title="Replace all data with this backup?"
+        body="Everything on this device (sessions, weigh-ins, settings, edited criteria) is replaced by the backup's contents."
+        confirm="Import backup"
+        danger
+        onCancel={() => setPendingImport(null)}
+        onConfirm={async () => {
+          const raw = pendingImport;
+          setPendingImport(null);
+          try {
+            await importData(db, raw);
+            setMsg({ ok: true, text: "Backup imported." });
+          } catch (e) {
+            setMsg({ ok: false, text: (e as Error).message });
+          }
+        }}
+      />
+      <ConfirmSheet
+        open={confirmLibrary}
+        title="Restore default skill library?"
+        body="Criteria, cues and steps go back to the built-in defaults. Your sessions, statuses and which skills are active are kept."
+        confirm="Restore defaults"
+        onCancel={() => setConfirmLibrary(false)}
+        onConfirm={async () => {
+          setConfirmLibrary(false);
+          const current = new Map(data.skills.map((s) => [s.id, s]));
+          await db.skills.bulkPut(
+            structuredClone(SKILLS).map((s) => {
+              const c = current.get(s.id);
+              return c ? { ...s, active: c.active, priority: c.priority, activatedOn: c.activatedOn } : s;
+            }),
+          );
+          setMsg({ ok: true, text: "Default skill library restored." });
+        }}
+      />
+      <ConfirmSheet
+        open={confirmReset}
+        title="Reset everything?"
+        body="All sessions, weigh-ins and settings on this device are deleted and the app starts fresh. Export a backup first if you might want them. This cannot be undone."
+        confirm="Delete all data"
+        danger
+        onCancel={() => setConfirmReset(false)}
+        onConfirm={async () => {
+          setConfirmReset(false);
+          localStorage.removeItem("calis.workoutDraft");
+          await resetAll();
+          window.location.hash = "/onboarding";
+        }}
+      />
+    </Section>
+  );
+}

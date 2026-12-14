@@ -1,0 +1,130 @@
+// Live app data from IndexedDB plus everything the engine derives from it.
+import { useLiveQuery } from "dexie-react-hooks";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { SKILLS } from "../data/skills";
+import { db, KV_GATE_MANUAL, KV_PROFILE, KV_SETTINGS } from "../db/db";
+import { latestBodyweight } from "../engine/body";
+import { toDay } from "../engine/dates";
+import { doseHints, type DoseHint } from "../engine/dose";
+import { computeProgress } from "../engine/progress";
+import type {
+  BodyEntry, Entry, Gate, Habit, HabitLog, Metric, Override, Profile, SessionTemplate, Settings, Skill, Step, StepProgress,
+} from "../engine/types";
+import {
+  capWarning, deloadInfo, deloadWarning, painWarnings, regressionSuggestions, straightArmWarning, tripleRaiseWarning,
+  type DeloadInfo, type RegressionSuggestion, type Warning,
+} from "../engine/warnings";
+
+export interface AppData {
+  skills: Skill[];
+  entries: Entry[];
+  overrides: Override[];
+  habitLogs: HabitLog[];
+  body: BodyEntry[];
+  templates: SessionTemplate[];
+  gates: Gate[];
+  habits: Habit[];
+  settings: Settings;
+  profile: Profile;
+  gateManual: Record<string, boolean>;
+  progress: Record<string, StepProgress>;
+  stepById: Map<string, Step>;
+  skillById: Map<string, Skill>;
+  bodyweightKg?: number;
+  deload: DeloadInfo;
+  warnings: Warning[];
+  regressions: RegressionSuggestion[];
+  dose: DoseHint[];
+  today: string;
+}
+
+const SEED_ORDER = new Map(SKILLS.map((s, i) => [s.id, i]));
+const bySeedOrder = (a: Skill, b: Skill) => (SEED_ORDER.get(a.id) ?? 99) - (SEED_ORDER.get(b.id) ?? 99);
+
+function useAppDataRaw(): AppData | undefined {
+  const skills = useLiveQuery(() => db.skills.toArray());
+  const entries = useLiveQuery(() => db.entries.toArray());
+  const overrides = useLiveQuery(() => db.overrides.toArray());
+  const habitLogs = useLiveQuery(() => db.habitLogs.toArray());
+  const body = useLiveQuery(() => db.body.orderBy("date").toArray());
+  const templates = useLiveQuery(() => db.templates.toArray());
+  const gates = useLiveQuery(() => db.gates.toArray());
+  const habits = useLiveQuery(() => db.habits.toArray());
+  const kv = useLiveQuery(() => db.kv.toArray());
+  const today = toDay(new Date());
+
+  return useMemo(() => {
+    if (!skills || !entries || !overrides || !habitLogs || !body || !templates || !gates || !habits || !kv) return undefined;
+    const map = new Map(kv.map((r) => [r.key, r.value]));
+    const settings = map.get(KV_SETTINGS) as Settings | undefined;
+    if (!settings) return undefined;
+    const profile = (map.get(KV_PROFILE) as Profile) ?? { bodyweightKg: 62 };
+    const gateManual = (map.get(KV_GATE_MANUAL) as Record<string, boolean>) ?? {};
+    const sortedSkills = [...skills].sort(bySeedOrder);
+    const bodyweightKg = latestBodyweight(body, profile.bodyweightKg);
+    const progress = computeProgress(sortedSkills, entries, overrides, {
+      achieveAfterCleanSessions: settings.achieveAfterCleanSessions,
+      bodyweightKg,
+    });
+    const deload = deloadInfo(settings, today);
+    const warnings = [
+      ...painWarnings(entries, today),
+      capWarning(sortedSkills, settings.maxActiveStrengthSkills),
+      straightArmWarning(sortedSkills, progress, today),
+      tripleRaiseWarning(sortedSkills, entries, today),
+      deloadWarning(deload),
+    ].filter((w): w is Warning => !!w);
+    const activeIds = new Set(sortedSkills.filter((s) => s.active).flatMap((s) => s.steps.map((st) => st.id)));
+    return {
+      skills: sortedSkills,
+      entries: [...entries].sort((a, b) => a.date.localeCompare(b.date)),
+      overrides,
+      habitLogs,
+      body,
+      templates,
+      gates,
+      habits,
+      settings,
+      profile,
+      gateManual,
+      progress,
+      stepById: new Map(sortedSkills.flatMap((s) => s.steps).map((s) => [s.id, s])),
+      skillById: new Map(sortedSkills.map((s) => [s.id, s])),
+      bodyweightKg,
+      deload,
+      warnings,
+      regressions: regressionSuggestions(sortedSkills, entries).filter((r) => activeIds.has(r.stepId)),
+      dose: doseHints(sortedSkills, entries, progress, new Date()),
+      today,
+    };
+  }, [skills, entries, overrides, habitLogs, body, templates, gates, habits, kv, today]);
+}
+
+const Ctx = createContext<AppData | undefined>(undefined);
+
+export function AppDataProvider({ children }: { children: (data: AppData | undefined) => ReactNode }) {
+  const data = useAppDataRaw();
+  return <Ctx.Provider value={data}>{children(data)}</Ctx.Provider>;
+}
+
+export function useApp(): AppData {
+  const d = useContext(Ctx);
+  if (!d) throw new Error("App data not loaded");
+  return d;
+}
+
+/** How a step or free exercise is measured. */
+export function metricOf(data: Pick<AppData, "stepById" | "entries" | "templates">, stepId: string): Metric {
+  return (
+    data.stepById.get(stepId)?.metric ??
+    data.entries.find((e) => e.stepId === stepId && e.metric)?.metric ??
+    data.templates.flatMap((t) => t.items).find((i) => i.stepId === stepId)?.metric ??
+    "reps"
+  );
+}
+
+/** Display name for a step id, including free exercises ("free:Pull-ups"). */
+export function stepLabel(data: Pick<AppData, "stepById">, stepId: string): string {
+  if (stepId.startsWith("free:")) return stepId.slice(5);
+  return data.stepById.get(stepId)?.name ?? stepId;
+}

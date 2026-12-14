@@ -1,0 +1,345 @@
+import { describe, expect, it } from "vitest";
+import { GATES, HABITS, SKILLS } from "../data/skills";
+import { STARTING_STATE, startingOverrides } from "../data/startingState";
+import { TEMPLATES } from "../data/templates";
+import { latestBodyweight, pctOfBodyweight, progressToTarget, sevenDayAverage } from "./body";
+import { addDays, daysBetween, weekStart } from "./dates";
+import { doseHints } from "./dose";
+import { evaluateGate, manualKey } from "./gates";
+import { computeProgress, entryMeetsTarget, nextUp, skillCompletion } from "./progress";
+import type { Entry, Override, Skill, Step } from "./types";
+import {
+  capWarning, deloadInfo, deloadTarget, painWarnings, regressionSuggestions,
+  straightArmWarning, tripleRaiseWarning, wouldExceedCap,
+} from "./warnings";
+
+const ctx = { achieveAfterCleanSessions: 2, bodyweightKg: 62 };
+const clone = (): Skill[] => structuredClone(SKILLS);
+const step = (id: string): Step => SKILLS.flatMap((s) => s.steps).find((s) => s.id === id)!;
+const hold = (stepId: string, date: string, values: number[], clean = true, extra: Partial<Entry> = {}): Entry => ({
+  stepId, date: `${date}T10:00:00`, sets: values.map((value) => ({ value, clean })), ...extra,
+});
+
+describe("seed data integrity", () => {
+  const all = SKILLS.flatMap((s) => s.steps);
+  const ids = new Set(all.map((s) => s.id));
+
+  it("has unique step ids", () => {
+    expect(ids.size).toBe(all.length);
+  });
+  it("every requires id exists", () => {
+    for (const s of all) for (const r of s.requires) expect(ids.has(r), `${s.id} -> ${r}`).toBe(true);
+  });
+  it("gates, starting state and templates reference real steps", () => {
+    for (const g of GATES) for (const r of [...g.requires, ...(g.recommended ?? [])]) expect(ids.has(r), r).toBe(true);
+    for (const id of Object.keys(STARTING_STATE.progress)) expect(ids.has(id), id).toBe(true);
+    for (const t of TEMPLATES) for (const i of t.items) {
+      if (i.stepId && !i.stepId.startsWith("free:")) expect(ids.has(i.stepId), i.stepId).toBe(true);
+      if (i.habitId) expect(HABITS.some((h) => h.id === i.habitId)).toBe(true);
+    }
+  });
+  it("starting active/parked lists cover every skill", () => {
+    const listed = [...STARTING_STATE.activeSkills, ...STARTING_STATE.parkedSkills].sort();
+    expect(listed).toEqual(SKILLS.map((s) => s.id).sort());
+    for (const s of SKILLS) expect(s.active).toBe(STARTING_STATE.activeSkills.includes(s.id));
+  });
+  it("seeds with exactly the cap of 3 active strength skills", () => {
+    expect(capWarning(SKILLS, 3)).toBeNull();
+  });
+});
+
+describe("E1 achievement", () => {
+  it("3 x 30 s clean in 2 sessions achieves CP2 and unlocks CP3 (acceptance)", () => {
+    const entries = [hold("CP2", "2026-12-15", [30, 30, 30]), hold("CP2", "2026-12-17", [31, 30, 32])];
+    const p = computeProgress(SKILLS, entries, startingOverrides(), ctx);
+    expect(p.CP2.status).toBe("achieved");
+    expect(p.CP2.achievedOn).toContain("2026-12-17");
+    expect(p.CP3.status).toBe("available");
+  });
+  it("one session is not enough", () => {
+    const p = computeProgress(SKILLS, [hold("CP2", "2026-12-15", [30, 30, 30])], [], ctx);
+    expect(p.CP2.status).toBe("in_progress");
+    expect(p.CP2.cleanSessionsAtTarget).toBe(1);
+  });
+  it("sessions must be consecutive", () => {
+    const e = [hold("CP2", "2026-12-01", [30, 30, 30]), hold("CP2", "2026-12-03", [20, 20, 20]), hold("CP2", "2026-12-05", [30, 30, 30])];
+    expect(computeProgress(SKILLS, e, [], ctx).CP2.status).toBe("in_progress");
+  });
+  it("unclean or assisted sets do not count", () => {
+    const e = [hold("CP2", "2026-12-01", [30, 30, 30], false), hold("CP2", "2026-12-03", [30, 30, 30], false)];
+    expect(computeProgress(SKILLS, e, [], ctx).CP2.status).toBe("in_progress");
+    const a: Entry = { stepId: "MU2", date: "2026-12-01T10:00", sets: [{ value: 5, clean: true, assisted: true }] };
+    expect(entryMeetsTarget(step("MU2"), a, ctx)).toBe(false);
+  });
+  it("N is editable", () => {
+    const e = [hold("CP2", "2026-12-15", [30, 30, 30])];
+    expect(computeProgress(SKILLS, e, [], { ...ctx, achieveAfterCleanSessions: 1 }).CP2.status).toBe("achieved");
+  });
+  it("needs the right number of sets", () => {
+    expect(entryMeetsTarget(step("CP2"), hold("CP2", "2026-12-01", [30, 30]), ctx)).toBe(false);
+  });
+  it("altTarget passes with one long set (tuck front lever 30 s)", () => {
+    expect(entryMeetsTarget(step("FL2"), hold("FL2", "2026-12-01", [30]), ctx)).toBe(true);
+    expect(entryMeetsTarget(step("FL2"), hold("FL2", "2026-12-01", [15]), ctx)).toBe(false);
+  });
+  it("each-side metrics need both sides", () => {
+    const s = step("OA4");
+    const left: Entry = { stepId: "OA4", date: "2026-12-01T10:00", sets: [{ value: 10, clean: true, side: "L" }] };
+    const both: Entry = { ...left, sets: [...left.sets, { value: 12, clean: true, side: "R" }] };
+    expect(entryMeetsTarget(s, left, ctx)).toBe(false);
+    expect(entryMeetsTarget(s, both, ctx)).toBe(true);
+  });
+  it("weighted steps use bodyweight (MU3 at +20%)", () => {
+    const e = (kg: number): Entry => ({ stepId: "MU3", date: "2026-12-01T10:00", sets: [{ value: 1, clean: true, addedKg: kg }] });
+    expect(entryMeetsTarget(step("MU3"), e(12.4), ctx)).toBe(true);
+    expect(entryMeetsTarget(step("MU3"), e(10), ctx)).toBe(false);
+    expect(entryMeetsTarget(step("MU3"), e(14), { ...ctx, bodyweightKg: 70 })).toBe(true);
+  });
+  it("manual override marks achieved", () => {
+    const p = computeProgress(SKILLS, [], [{ stepId: "HS1", status: "achieved" }], ctx);
+    expect(p.HS1.status).toBe("achieved");
+    expect(p.HS2.status).toBe("available");
+  });
+  it("best tracks clean sets and override best", () => {
+    const p = computeProgress(SKILLS, [hold("AB1", "2026-12-01", [12, 18], true), hold("AB1", "2026-12-02", [25], false)], startingOverrides(), ctx);
+    expect(p.AB1.best).toBe(18);
+    expect(computeProgress(SKILLS, [], startingOverrides(), ctx).AB1.best).toBe(15);
+  });
+});
+
+describe("E2 availability", () => {
+  it("applies Appendix A starting state", () => {
+    const p = computeProgress(SKILLS, [], startingOverrides(), ctx);
+    expect(p.AB1.status).toBe("in_progress");
+    expect(p.AB2.status).toBe("available");
+    expect(p.AB4.status).toBe("maintenance");
+    expect(p.CP1.status).toBe("achieved");
+    expect(p.CP2.status).toBe("in_progress");
+    expect(p.HS1.status).toBe("unknown");
+    expect(p.HS3.status).toBe("locked");
+    expect(p.PL1.status).toBe("available");
+    expect(p.PL2.status).toBe("locked");
+  });
+  it("optional steps never block later steps", () => {
+    const overrides: Override[] = ["PL1", "PL2", "PL3", "PL4"].map((stepId) => ({ stepId, status: "achieved" }));
+    const p = computeProgress(SKILLS, [], overrides, ctx);
+    expect(p.PL4b.status).toBe("available");
+    expect(p.PL5.status).toBe("available");
+  });
+  it("skipped rungs unlock the next one (T8)", () => {
+    const p = computeProgress(SKILLS, [], [{ stepId: "FL1", status: "achieved" }, { stepId: "FL2", skipped: true }], ctx);
+    expect(p.FL3.status).toBe("available");
+  });
+  it("cross-skill requirements (OA1 needs HS6 and PR6)", () => {
+    const some = computeProgress(SKILLS, [], [{ stepId: "HS6", status: "achieved" }], ctx);
+    expect(some.OA1.status).toBe("locked");
+    const both = computeProgress(SKILLS, [], [{ stepId: "HS6", status: "achieved" }, { stepId: "PR6", status: "achieved" }], ctx);
+    expect(both.OA1.status).toBe("available");
+  });
+  it("maintenance counts as passed for unlocking", () => {
+    expect(computeProgress(SKILLS, [], startingOverrides(), ctx).AB5.status).toBe("available");
+  });
+});
+
+describe("E3 next up", () => {
+  it("is the first non-achieved, non-optional, unlocked step", () => {
+    const p = computeProgress(SKILLS, [], startingOverrides(), ctx);
+    const by = (id: string) => SKILLS.find((s) => s.id === id)!;
+    expect(nextUp(by("AB"), p)?.id).toBe("AB1");
+    expect(nextUp(by("CP"), p)?.id).toBe("CP2");
+    expect(nextUp(by("HS"), p)?.id).toBe("HS1");
+    expect(nextUp(by("PL"), p)?.id).toBe("PL1");
+  });
+  it("skips optional steps", () => {
+    const overrides: Override[] = ["PL1", "PL2", "PL3", "PL4"].map((stepId) => ({ stepId, status: "achieved" }));
+    expect(nextUp(SKILLS.find((s) => s.id === "PL")!, computeProgress(SKILLS, [], overrides, ctx))?.id).toBe("PL5");
+  });
+  it("completion counts non-optional steps", () => {
+    const p = computeProgress(SKILLS, [], startingOverrides(), ctx);
+    expect(skillCompletion(SKILLS.find((s) => s.id === "CP")!, p)).toBeCloseTo(1 / 6);
+  });
+});
+
+describe("E4 gates", () => {
+  const oa0 = GATES.find((g) => g.id === "OA0")!;
+  const name = (id: string) => step(id).name;
+  it("shows missing prerequisites and a percentage (acceptance)", () => {
+    const p = computeProgress(SKILLS, [], [{ stepId: "HS6", status: "achieved" }], ctx);
+    const r = evaluateGate(oa0, p, name, { [manualKey("OA0", oa0.manualChecks[0])]: true });
+    expect(r.total).toBe(4);
+    expect(r.metCount).toBe(2);
+    expect(r.percent).toBe(50);
+    expect(r.passed).toBe(false);
+    expect(r.conditions.filter((c) => !c.met).map((c) => c.stepId ?? c.label)).toEqual(["PR6", oa0.manualChecks[1]]);
+  });
+  it("passes only when every condition passes", () => {
+    const p = computeProgress(SKILLS, [], [{ stepId: "HS6", status: "achieved" }, { stepId: "PR6", status: "achieved" }], ctx);
+    const manual = Object.fromEntries(oa0.manualChecks.map((m) => [manualKey("OA0", m), true]));
+    const r = evaluateGate(oa0, p, name, manual);
+    expect(r.passed).toBe(true);
+    expect(r.percent).toBe(100);
+    expect(r.recommended.every((c) => !c.met)).toBe(true); // HS7/PR7 shown, not counted
+  });
+});
+
+describe("E5 overload", () => {
+  it("activating a fourth strength skill warns (acceptance)", () => {
+    const skills = clone();
+    expect(wouldExceedCap(skills, "FL", 3)).toBe(true);
+    expect(wouldExceedCap(skills, "OA", 3)).toBe(false); // technique skill
+    const fl = skills.find((s) => s.id === "FL")!;
+    fl.active = true;
+    fl.priority = "secondary";
+    const w = capWarning(skills, 3);
+    expect(w?.rule).toBe("E5a");
+    expect(w?.message).toContain("More goals means slower progress on each");
+  });
+  it("maintenance skills do not count against the cap", () => {
+    const skills = clone();
+    skills.find((s) => s.id === "CP")!.priority = "maintenance";
+    const fl = skills.find((s) => s.id === "FL")!;
+    fl.active = true;
+    fl.priority = "secondary";
+    expect(capWarning(skills, 3)).toBeNull();
+  });
+  it("warns when two straight-arm skills progress in one week", () => {
+    const today = "2026-12-17";
+    const e = [
+      hold("PL1", "2026-12-14", [10, 10, 10]), hold("PL1", "2026-12-15", [10, 10, 10]),
+      hold("AB2", "2026-12-15", [10, 10, 10]), hold("AB2", "2026-12-16", [10, 10, 10]),
+    ];
+    const p = computeProgress(SKILLS, e, startingOverrides(), ctx);
+    expect(straightArmWarning(SKILLS, p, today)?.skillIds?.sort()).toEqual(["AB", "PL"]);
+    const onlyOne = computeProgress(SKILLS, e.slice(0, 2), startingOverrides(), ctx);
+    expect(straightArmWarning(SKILLS, onlyOne, today)).toBeNull();
+  });
+  it("counts a straight-arm skill activated this week as newly started", () => {
+    const skills = clone();
+    const fl = skills.find((s) => s.id === "FL")!;
+    Object.assign(fl, { active: true, priority: "secondary", activatedOn: "2026-12-15" });
+    const e = [hold("PL1", "2026-12-14", [10, 10, 10]), hold("PL1", "2026-12-15", [10, 10, 10])];
+    const p = computeProgress(skills, e, [], ctx);
+    expect(straightArmWarning(skills, p, "2026-12-16")?.skillIds?.sort()).toEqual(["FL", "PL"]);
+  });
+  it("warns when volume, intensity and frequency all rise", () => {
+    const prev = [hold("CP2", "2026-12-08", [10, 10])];
+    const cur = [hold("CP2", "2026-12-14", [12, 12]), hold("CP2", "2026-12-16", [12, 12])];
+    expect(tripleRaiseWarning(SKILLS, [...prev, ...cur], "2026-12-16")?.skillIds).toEqual(["CP"]);
+    const notIntensity = [hold("CP2", "2026-12-14", [8, 8]), hold("CP2", "2026-12-16", [8, 8])];
+    expect(tripleRaiseWarning(SKILLS, [...prev, ...notIntensity], "2026-12-16")).toBeNull();
+    expect(tripleRaiseWarning(SKILLS, cur, "2026-12-16")).toBeNull(); // no previous week to compare
+  });
+});
+
+describe("E6 deload", () => {
+  const settings = { programStartDate: "2026-12-14", deloadEveryWeeks: 4 };
+  it("every 4th week is a deload week", () => {
+    expect(deloadInfo(settings, "2026-12-14").isDeload).toBe(false);
+    expect(deloadInfo(settings, "2026-12-14").nextDeloadStart).toBe("2027-01-04");
+    const d = deloadInfo(settings, "2027-01-06");
+    expect(d.isDeload).toBe(true);
+    expect(d.weekNumber).toBe(4);
+    expect(deloadInfo(settings, "2027-01-11").isDeload).toBe(false);
+    expect(deloadInfo(settings, "2027-02-01").isDeload).toBe(true);
+  });
+  it("halves hold targets", () => {
+    expect(deloadTarget(step("CP2"))).toBe(15);
+    expect(deloadTarget(step("HSU5"))).toBe(3);
+  });
+  it("deload sessions don't count toward clean sessions at target", () => {
+    const e = [hold("CP2", "2027-01-05", [30, 30, 30], true, { deload: true }), hold("CP2", "2027-01-07", [30, 30, 30], true, { deload: true })];
+    const p = computeProgress(SKILLS, e, [], ctx);
+    expect(p.CP2.status).toBe("in_progress");
+    expect(p.CP2.cleanSessionsAtTarget).toBe(0);
+  });
+  it("deload sessions don't break a streak either", () => {
+    const e = [
+      hold("CP2", "2026-12-30", [30, 30, 30]),
+      hold("CP2", "2027-01-05", [15, 15, 15], true, { deload: true }),
+      hold("CP2", "2027-01-12", [30, 30, 30]),
+    ];
+    expect(computeProgress(SKILLS, e, [], ctx).CP2.status).toBe("achieved");
+  });
+});
+
+describe("E7 pain", () => {
+  const pained = (date: string, level: 0 | 1 | 2 | 3, joint: "wrist" | "elbow" = "wrist", stepId = "HS2") =>
+    hold(stepId, date, [20], true, { pain: [{ joint, level }] });
+  it("wrist level 2 twice in 14 days shows the step-back banner (acceptance)", () => {
+    const w = painWarnings([pained("2026-12-03", 2), pained("2026-12-14", 2, "wrist", "PL1")], "2026-12-15");
+    expect(w).toHaveLength(1);
+    expect(w[0].level).toBe("warn");
+    expect(w[0].message).toMatch(/step back one rung/i);
+    expect(w[0].message).toContain("not medical advice");
+    expect(w[0].stepIds).toEqual(["HS2", "PL1"]);
+  });
+  it("ignores pain outside the window, below level 2 or on other joints", () => {
+    expect(painWarnings([pained("2026-11-20", 2), pained("2026-12-14", 2)], "2026-12-15")).toHaveLength(0);
+    expect(painWarnings([pained("2026-12-10", 1), pained("2026-12-14", 1)], "2026-12-15")).toHaveLength(0);
+    expect(painWarnings([pained("2026-12-10", 2, "elbow"), pained("2026-12-14", 2)], "2026-12-15")).toHaveLength(0);
+  });
+  it("level 3 says stop and see a professional", () => {
+    const w = painWarnings([pained("2026-12-14", 3)], "2026-12-15");
+    expect(w[0].level).toBe("stop");
+    expect(w[0].message).toMatch(/doctor or physio/);
+  });
+  it("persisting pain (3 days) says stop", () => {
+    const w = painWarnings([pained("2026-12-08", 2), pained("2026-12-11", 2), pained("2026-12-14", 2)], "2026-12-15");
+    expect(w[0].level).toBe("stop");
+  });
+});
+
+describe("E8 regression", () => {
+  it("suggests the previous step after 3 unclean sessions", () => {
+    const e = ["2026-12-01", "2026-12-03", "2026-12-05"].map((d) => hold("PL3", d, [5, 4], false));
+    const s = regressionSuggestions(SKILLS, e);
+    expect(s).toEqual([{ stepId: "PL3", previousStepId: "PL2" }]);
+  });
+  it("includes the listed regression", () => {
+    const e = ["2026-12-01", "2026-12-03", "2026-12-05"].map((d) => hold("HS2", d, [10], false));
+    expect(regressionSuggestions(SKILLS, e)[0].regression).toMatch(/lower the angle/i);
+  });
+  it("one clean session in the last 3 clears it", () => {
+    const e = [hold("PL3", "2026-12-01", [5], false), hold("PL3", "2026-12-03", [5], true), hold("PL3", "2026-12-05", [5], false)];
+    expect(regressionSuggestions(SKILLS, e)).toHaveLength(0);
+  });
+});
+
+describe("E9 dose hints", () => {
+  const p = computeProgress(SKILLS, [], startingOverrides(), ctx);
+  it("technique daily, strength 24-48 h apart, 70/30 for early handstand", () => {
+    const h = doseHints(SKILLS, [], p, new Date("2026-12-15T10:00:00"));
+    expect(h.find((x) => x.skillId === "HS")!.hints.join(" ")).toMatch(/Daily.*70% wall/s);
+    expect(h.find((x) => x.skillId === "PL")!.hints[0]).toMatch(/24-48 h/);
+    expect(h.some((x) => x.skillId === "FL")).toBe(false); // parked
+  });
+  it("flags strength skills trained under 24 h ago", () => {
+    const e = [hold("PL1", "2026-12-14", [10])];
+    const h = doseHints(SKILLS, e, p, new Date("2026-12-14T20:00:00"));
+    expect(h.find((x) => x.skillId === "PL")!.tooSoon).toBe(true);
+    const later = doseHints(SKILLS, e, p, new Date("2026-12-15T12:00:00"));
+    expect(later.find((x) => x.skillId === "PL")!.tooSoon).toBe(false);
+  });
+});
+
+describe("E10 bodyweight", () => {
+  const bw = [{ date: "2026-12-01", kg: 62 }, { date: "2026-12-10", kg: 63 }, { date: "2026-12-14", kg: 63.6 }];
+  it("uses the latest entry", () => {
+    expect(latestBodyweight(bw)).toBe(63.6);
+    expect(latestBodyweight([], 62)).toBe(62);
+  });
+  it("7-day average and progress to target", () => {
+    expect(sevenDayAverage(bw, "2026-12-14")).toBeCloseTo(63.3);
+    expect(progressToTarget(62, 66, 70)).toBe(50);
+    expect(pctOfBodyweight(12.4, 62)).toBeCloseTo(20);
+  });
+});
+
+describe("dates", () => {
+  it("weeks start on Monday", () => {
+    expect(weekStart("2026-12-20")).toBe("2026-12-14");
+    expect(weekStart("2026-12-14")).toBe("2026-12-14");
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(daysBetween("2026-12-14", "2027-01-04")).toBe(21);
+  });
+});

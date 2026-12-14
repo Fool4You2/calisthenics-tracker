@@ -1,0 +1,160 @@
+// Rules E1-E3: achievement, availability, next up.
+import type { Entry, Override, SetRecord, Skill, Status, Step, StepProgress } from "./types";
+
+export interface ProgressContext {
+  /** N in rule E1. */
+  achieveAfterCleanSessions: number;
+  /** Latest bodyweight, needed for weighted steps (E10). */
+  bodyweightKg?: number;
+}
+
+export const isEachSide = (step: Pick<Step, "metric">) =>
+  step.metric === "hold_s_each_side" || step.metric === "reps_each_side";
+
+export const isHold = (step: Pick<Step, "metric">) =>
+  step.metric === "hold_s" || step.metric === "hold_s_each_side";
+
+function weightOk(step: Step, set: SetRecord, ctx: ProgressContext): boolean {
+  if (!step.minAddedPctBW) return true;
+  if (!ctx.bodyweightKg || !set.addedKg) return false;
+  return (set.addedKg / ctx.bodyweightKg) * 100 >= step.minAddedPctBW;
+}
+
+/** A set that can count toward a pass: clean, unassisted, and loaded enough for weighted steps. */
+function countable(step: Step, set: SetRecord, ctx: ProgressContext): boolean {
+  return set.clean && !set.assisted && weightOk(step, set, ctx);
+}
+
+function countPerSide(step: Step, sets: SetRecord[]): number {
+  if (!isEachSide(step)) return sets.length;
+  const left = sets.filter((s) => s.side !== "R").length;
+  const right = sets.filter((s) => s.side !== "L").length;
+  return Math.min(left, right);
+}
+
+/** Does one session (entry) meet the step's pass criterion with clean form? */
+export function entryMeetsTarget(step: Step, entry: Entry, ctx: ProgressContext): boolean {
+  const ok = entry.sets.filter((s) => countable(step, s, ctx));
+  const needed = step.sets ?? 1;
+  if (countPerSide(step, ok.filter((s) => s.value >= step.target)) >= needed) return true;
+  if (step.altTarget !== undefined && countPerSide(step, ok.filter((s) => s.value >= step.altTarget!)) >= 1) return true;
+  return false;
+}
+
+/** Best clean value logged for a step (assisted sets excluded). */
+export function bestValue(entries: Entry[]): number {
+  let best = 0;
+  for (const e of entries) for (const s of e.sets) if (s.clean && !s.assisted && s.value > best) best = s.value;
+  return best;
+}
+
+interface EntryDerived {
+  achievedOn?: string;
+  streak: number;
+  best: number;
+  count: number;
+}
+
+/** E1: achieved after N consecutive clean sessions at target. Deload sessions neither count nor break a streak (E6). */
+export function deriveFromEntries(step: Step, entries: Entry[], ctx: ProgressContext): EntryDerived {
+  const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date));
+  let streak = 0;
+  let achievedOn: string | undefined;
+  for (const e of sorted) {
+    if (e.deload) continue;
+    if (entryMeetsTarget(step, e, ctx)) {
+      streak++;
+      if (!achievedOn && streak >= ctx.achieveAfterCleanSessions) achievedOn = e.date;
+    } else {
+      streak = 0;
+    }
+  }
+  return { achievedOn, streak, best: bestValue(sorted), count: sorted.length };
+}
+
+const PASSED: Status[] = ["achieved", "maintenance"];
+
+export function computeProgress(
+  skills: Skill[],
+  entries: Entry[],
+  overrides: Override[],
+  ctx: ProgressContext,
+): Record<string, StepProgress> {
+  const steps = skills.flatMap((s) => s.steps);
+  const stepById = new Map(steps.map((s) => [s.id, s]));
+  const byStep = new Map<string, Entry[]>();
+  for (const e of entries) {
+    if (!stepById.has(e.stepId)) continue;
+    const list = byStep.get(e.stepId) ?? [];
+    list.push(e);
+    byStep.set(e.stepId, list);
+  }
+  const ovById = new Map(overrides.map((o) => [o.stepId, o]));
+
+  // Pass 1: which steps count as passed (achieved, maintained, or skipped).
+  const derived = new Map<string, EntryDerived>();
+  const passed = new Set<string>();
+  for (const step of steps) {
+    const d = deriveFromEntries(step, byStep.get(step.id) ?? [], ctx);
+    derived.set(step.id, d);
+    const o = ovById.get(step.id);
+    if (d.achievedOn || (o?.status && PASSED.includes(o.status)) || o?.skipped) passed.add(step.id);
+  }
+
+  // Pass 2: status. E2: available when every non-optional requirement is passed.
+  const result: Record<string, StepProgress> = {};
+  for (const step of steps) {
+    const d = derived.get(step.id)!;
+    const o = ovById.get(step.id);
+    const prereqsMet = step.requires.every((req) => {
+      const r = stepById.get(req);
+      if (!r || r.optional) return true; // optional steps never block; removed steps don't either
+      return passed.has(req);
+    });
+
+    let status: Status;
+    if (d.achievedOn) status = o?.status === "maintenance" ? "maintenance" : "achieved";
+    else if (o?.status && PASSED.includes(o.status)) status = o.status;
+    else if (d.count > 0) status = "in_progress";
+    else if (o?.status) status = o.status;
+    else status = prereqsMet ? "available" : "locked";
+
+    const p: StepProgress = {
+      stepId: step.id,
+      status,
+      best: Math.max(d.best, o?.best ?? 0),
+      cleanSessionsAtTarget: d.streak,
+      prereqsMet,
+    };
+    if (d.achievedOn) p.achievedOn = d.achievedOn;
+    if (o?.skipped) p.skipped = true;
+    result[step.id] = p;
+  }
+  return result;
+}
+
+export const isPassed = (p?: StepProgress) => !!p && (PASSED.includes(p.status) || !!p.skipped);
+
+/** E3: first non-achieved, non-optional step that is not locked. */
+export function nextUp(skill: Skill, progress: Record<string, StepProgress>): Step | undefined {
+  return [...skill.steps]
+    .sort((a, b) => a.order - b.order)
+    .find((s) => {
+      const p = progress[s.id];
+      return !s.optional && p && !isPassed(p) && p.status !== "locked";
+    });
+}
+
+/** Share of non-optional steps passed, 0-1. */
+export function skillCompletion(skill: Skill, progress: Record<string, StepProgress>): number {
+  const req = skill.steps.filter((s) => !s.optional);
+  if (!req.length) return 0;
+  return req.filter((s) => isPassed(progress[s.id])).length / req.length;
+}
+
+/** Step just before this one in the ladder (non-optional), used for regressions (E8). */
+export function previousStep(skill: Skill, step: Step): Step | undefined {
+  return [...skill.steps]
+    .filter((s) => !s.optional && s.order < step.order)
+    .sort((a, b) => b.order - a.order)[0];
+}

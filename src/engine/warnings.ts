@@ -1,0 +1,237 @@
+// Rules E5-E8: overload, deload, pain, regression. Pain handling is conservative guidance, not medical advice.
+import { addDays, daysBetween, toDay, weekStart } from "./dates";
+import { isHold, previousStep } from "./progress";
+import type { Entry, Joint, Settings, Skill, Step, StepProgress } from "./types";
+
+export type WarningLevel = "info" | "warn" | "stop";
+
+export interface Warning {
+  id: string;
+  rule: "E5a" | "E5b" | "E5c" | "E6" | "E7" | "E8";
+  level: WarningLevel;
+  title: string;
+  message: string;
+  skillIds?: string[];
+  stepIds?: string[];
+}
+
+const SLOWER = "More goals means slower progress on each.";
+
+// ---------- E5 overload ----------
+
+/** Strength skills that count against the cap: active, and not parked or maintenance-only. */
+export function activeStrengthSkills(skills: Skill[]): Skill[] {
+  return skills.filter((s) => s.active && s.kind === "strength" && s.priority !== "parked" && s.priority !== "maintenance");
+}
+
+/** E5a, checked before activation: would activating this skill exceed the cap? */
+export function wouldExceedCap(skills: Skill[], skillId: string, cap: number): boolean {
+  const skill = skills.find((s) => s.id === skillId);
+  if (!skill || skill.kind !== "strength") return false;
+  const current = activeStrengthSkills(skills).filter((s) => s.id !== skillId).length;
+  return current + 1 > cap;
+}
+
+export function capWarning(skills: Skill[], cap: number): Warning | null {
+  const active = activeStrengthSkills(skills);
+  if (active.length <= cap) return null;
+  return {
+    id: "E5a",
+    rule: "E5a",
+    level: "warn",
+    title: `${active.length} active strength skills (cap ${cap})`,
+    message: `${SLOWER} Consider parking one: ${active.map((s) => s.name).join(", ")}.`,
+    skillIds: active.map((s) => s.id),
+  };
+}
+
+const stepStraightArm = (skill: Skill, step: Step) => step.straightArm ?? skill.straightArm;
+
+/** E5b: more than one straight-arm skill newly started (activated) or newly progressed (a straight-arm step achieved) this week. */
+export function straightArmWarning(skills: Skill[], progress: Record<string, StepProgress>, today: string): Warning | null {
+  const wk = weekStart(today);
+  const inWeek = (d?: string) => !!d && weekStart(toDay(d)) === wk;
+  const hits = skills.filter((skill) => {
+    const arm = skill.straightArm || skill.steps.some((st) => stepStraightArm(skill, st));
+    if (!arm || !skill.active) return false;
+    if (skill.straightArm && inWeek(skill.activatedOn)) return true;
+    return skill.steps.some((st) => stepStraightArm(skill, st) && inWeek(progress[st.id]?.achievedOn));
+  });
+  if (hits.length <= 1) return null;
+  return {
+    id: "E5b",
+    rule: "E5b",
+    level: "warn",
+    title: "Several straight-arm skills moved up this week",
+    message: `${hits.map((s) => s.name).join(", ")} were all started or progressed this week. Tendons adapt slower than muscle (T4): hold one of them at its current step for now. ${SLOWER}`,
+    skillIds: hits.map((s) => s.id),
+  };
+}
+
+interface WeekStats {
+  volume: number;
+  frequency: number;
+  intensityOrder: number;
+  intensityValue: number;
+}
+
+function weekStats(skill: Skill, entries: Entry[], from: string, to: string): WeekStats | null {
+  const order = new Map(skill.steps.map((s) => [s.id, s.order]));
+  const inRange = entries.filter((e) => {
+    const d = toDay(e.date);
+    return order.has(e.stepId) && d >= from && d <= to;
+  });
+  if (!inRange.length) return null;
+  const days = new Set(inRange.map((e) => toDay(e.date)));
+  let volume = 0;
+  let intensityOrder = 0;
+  let intensityValue = 0;
+  for (const e of inRange) {
+    const o = order.get(e.stepId)!;
+    const maxSet = Math.max(0, ...e.sets.map((s) => s.value));
+    volume += e.sets.reduce((a, s) => a + s.value, 0);
+    if (o > intensityOrder) {
+      intensityOrder = o;
+      intensityValue = maxSet;
+    } else if (o === intensityOrder) intensityValue = Math.max(intensityValue, maxSet);
+  }
+  return { volume, frequency: days.size, intensityOrder, intensityValue };
+}
+
+/** E5c: volume, intensity and frequency all raised for one skill versus last week. */
+export function tripleRaiseWarning(skills: Skill[], entries: Entry[], today: string): Warning | null {
+  const thisStart = weekStart(today);
+  const prevStart = addDays(thisStart, -7);
+  const prevEnd = addDays(thisStart, -1);
+  const hits = skills.filter((skill) => {
+    const cur = weekStats(skill, entries, thisStart, toDay(today));
+    const prev = weekStats(skill, entries, prevStart, prevEnd);
+    if (!cur || !prev) return false;
+    const intensityUp =
+      cur.intensityOrder > prev.intensityOrder ||
+      (cur.intensityOrder === prev.intensityOrder && cur.intensityValue > prev.intensityValue);
+    return cur.volume > prev.volume && cur.frequency > prev.frequency && intensityUp;
+  });
+  if (!hits.length) return null;
+  return {
+    id: "E5c",
+    rule: "E5c",
+    level: "warn",
+    title: "Volume, intensity and frequency all up",
+    message: `${hits.map((s) => s.name).join(", ")}: you raised all three this week. Raise only one or two at a time (T4). ${SLOWER}`,
+    skillIds: hits.map((s) => s.id),
+  };
+}
+
+// ---------- E6 deload ----------
+
+export interface DeloadInfo {
+  isDeload: boolean;
+  /** 1-based week number in the current program. */
+  weekNumber: number;
+  /** Monday the next deload week starts (or this one, if in deload). */
+  nextDeloadStart: string;
+}
+
+export function deloadInfo(settings: Pick<Settings, "programStartDate" | "deloadEveryWeeks">, today: string): DeloadInfo {
+  const n = settings.deloadEveryWeeks;
+  const start = weekStart(settings.programStartDate);
+  const weekIndex = Math.max(0, Math.floor(daysBetween(start, toDay(today)) / 7));
+  const weekNumber = weekIndex + 1;
+  if (n <= 0) return { isDeload: false, weekNumber, nextDeloadStart: "" };
+  const isDeload = weekNumber % n === 0;
+  const weeksAhead = isDeload ? 0 : n - (weekNumber % n);
+  return { isDeload, weekNumber, nextDeloadStart: addDays(start, (weekIndex + weeksAhead) * 7) };
+}
+
+/** Deload week target: hold targets are halved; reps unchanged; weighted work is skipped. */
+export function deloadTarget(step: Step): number {
+  return isHold(step) ? Math.max(1, Math.ceil(step.target / 2)) : step.target;
+}
+
+export function deloadWarning(info: DeloadInfo): Warning | null {
+  if (!info.isDeload) return null;
+  return {
+    id: "E6",
+    rule: "E6",
+    level: "info",
+    title: `Deload week (week ${info.weekNumber})`,
+    message: "Roughly halve hold times and skip weighted work this week. Sessions this week don't count toward clean sessions at target.",
+  };
+}
+
+// ---------- E7 pain ----------
+
+export const PAIN_WINDOW_DAYS = 14;
+
+export function painWarnings(entries: Entry[], today: string): Warning[] {
+  const t = toDay(today);
+  const recent = entries.filter((e) => {
+    const age = daysBetween(toDay(e.date), t);
+    return age >= 0 && age < PAIN_WINDOW_DAYS && e.pain?.length;
+  });
+  const joints: Joint[] = ["wrist", "elbow", "shoulder", "other"];
+  const out: Warning[] = [];
+  for (const joint of joints) {
+    const hits = recent.flatMap((e) =>
+      (e.pain ?? []).filter((p) => p.joint === joint && p.level >= 2).map((p) => ({ e, level: p.level })),
+    );
+    if (!hits.length) continue;
+    const stepIds = [...new Set(hits.map((h) => h.e.stepId))];
+    const days = new Set(hits.map((h) => toDay(h.e.date)));
+    const severe = hits.some((h) => h.level === 3);
+    const persisting = days.size >= 3;
+    if (severe || persisting) {
+      out.push({
+        id: `E7-stop-${joint}`,
+        rule: "E7",
+        level: "stop",
+        title: `Stop the skills that hurt your ${joint}`,
+        message: `${severe ? "Level 3 pain" : "Pain on 3 or more days"} in the last ${PAIN_WINDOW_DAYS} days. Stop the skills involved and see a doctor or physio before resuming. Never train through sharp pain. This is not medical advice.`,
+        stepIds,
+      });
+    } else if (hits.length >= 2) {
+      out.push({
+        id: `E7-${joint}`,
+        rule: "E7",
+        level: "warn",
+        title: `${joint[0].toUpperCase()}${joint.slice(1)} pain twice in ${PAIN_WINDOW_DAYS} days`,
+        message: `Step back one rung on the skills involved, reduce volume, and warm up your ${joint} thoroughly. Never train through sharp pain. This is not medical advice.`,
+        stepIds,
+      });
+    }
+  }
+  return out;
+}
+
+// ---------- E8 regression ----------
+
+export interface RegressionSuggestion {
+  stepId: string;
+  previousStepId?: string;
+  regression?: string;
+}
+
+export const REGRESSION_AFTER = 3;
+
+/** E8: the last 3 sessions on a step had no clean set. */
+export function regressionSuggestions(skills: Skill[], entries: Entry[]): RegressionSuggestion[] {
+  const out: RegressionSuggestion[] = [];
+  for (const skill of skills) {
+    for (const step of skill.steps) {
+      const last = entries
+        .filter((e) => e.stepId === step.id)
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, REGRESSION_AFTER);
+      if (last.length < REGRESSION_AFTER) continue;
+      if (last.every((e) => e.sets.length > 0 && e.sets.every((s) => !s.clean))) {
+        const prev = previousStep(skill, step);
+        const s: RegressionSuggestion = { stepId: step.id };
+        if (prev) s.previousStepId = prev.id;
+        if (step.regression) s.regression = step.regression;
+        out.push(s);
+      }
+    }
+  }
+  return out;
+}
