@@ -39,8 +39,8 @@ export function capWarning(skills: Skill[], cap: number): Warning | null {
     id: "E5a",
     rule: "E5a",
     level: "warn",
-    title: `${active.length} active strength skills (cap ${cap})`,
-    message: `${SLOWER} Consider parking one: ${active.map((s) => s.name).join(", ")}.`,
+    title: `${active.length} hard strength skills at once (suggested: ${cap})`,
+    message: `${SLOWER} Consider putting one on hold: ${active.map((s) => s.name).join(", ")}.`,
     skillIds: active.map((s) => s.id),
   };
 }
@@ -63,7 +63,7 @@ export function straightArmWarning(skills: Skill[], progress: Record<string, Ste
     rule: "E5b",
     level: "warn",
     title: "Several straight-arm skills moved up this week",
-    message: `${hits.map((s) => s.name).join(", ")} were all started or progressed this week. Tendons adapt slower than muscle (T4): hold one of them at its current step for now. ${SLOWER}`,
+    message: `${hits.map((s) => s.name).join(", ")} were all started or progressed this week. Tendons get stronger more slowly than muscles, so keep one of them at its current step for now. ${SLOWER}`,
     skillIds: hits.map((s) => s.id),
   };
 }
@@ -117,8 +117,8 @@ export function tripleRaiseWarning(skills: Skill[], entries: Entry[], today: str
     id: "E5c",
     rule: "E5c",
     level: "warn",
-    title: "Volume, intensity and frequency all up",
-    message: `${hits.map((s) => s.name).join(", ")}: you raised all three this week. Raise only one or two at a time (T4). ${SLOWER}`,
+    title: "More, harder and more often, all at once",
+    message: `${hits.map((s) => s.name).join(", ")}: this week you did more sets, harder versions and more sessions. Increase only one or two of those at a time. ${SLOWER}`,
     skillIds: hits.map((s) => s.id),
   };
 }
@@ -155,8 +155,8 @@ export function deloadWarning(info: DeloadInfo): Warning | null {
     id: "E6",
     rule: "E6",
     level: "info",
-    title: `Deload week (week ${info.weekNumber})`,
-    message: "Roughly halve hold times and skip weighted work this week. Sessions this week don't count toward clean sessions at target.",
+    title: `Easy week (week ${info.weekNumber})`,
+    message: "Every few weeks an easier week lets your body catch up. Roughly halve hold times and skip weighted work. Sessions this week don't count toward levelling up.",
   };
 }
 
@@ -196,7 +196,7 @@ export function painWarnings(entries: Entry[], today: string): Warning[] {
         rule: "E7",
         level: "warn",
         title: `${joint[0].toUpperCase()}${joint.slice(1)} pain twice in ${PAIN_WINDOW_DAYS} days`,
-        message: `Step back one rung on the skills involved, reduce volume, and warm up your ${joint} thoroughly. Never train through sharp pain. This is not medical advice.`,
+        message: `Go back one step to an easier move on the skills involved, do fewer sets, and warm up your ${joint} thoroughly. Never train through sharp pain. This is not medical advice.`,
         stepIds,
       });
     }

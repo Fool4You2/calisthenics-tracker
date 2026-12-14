@@ -32,13 +32,19 @@ The app has to be served over HTTPS once; after that it works with no network.
 src/
   data/        skills.ts (skill library, gates, habits; edit criteria here)
                templates.ts (Day 1 / Day 2 sessions), startingState.ts (Appendix A)
+               plain.ts (plain-language descriptions of every skill and move, and the glossary)
   engine/      pure functions + tests: progress.ts (E1-E3), gates.ts (E4),
                warnings.ts (E5-E8), dose.ts (E9), body.ts (E10), dates.ts
+  form/        drawings of every move: skeleton.ts (jointed figure, reach, blending),
+               poses.ts (key positions, equipment and worked muscles per step),
+               muscles.ts (where each muscle sits on the figure), form.test.ts
   db/          db.ts (Dexie schema, first-run seeding), backup.ts (JSON export/import)
   ui/          App.tsx (shell, tabs), data.tsx (live data + derived state),
                actions.ts (all writes), screens/, components/
 scripts/make-icons.mjs   regenerates the PWA icons
 ```
+
+Every step has an animated drawing (**More, Form guide**, the step page, the logger and the setup quiz) with the worked muscles lit up. To change a drawing, edit its entry in `src/form/poses.ts`: angles are compass-style (0 up, 90 right), and `npx vitest run src/form` checks that limbs reach their targets and nothing sinks through the floor.
 
 The skill library is seeded into IndexedDB on first launch so it can be edited in the app (open a step, then **Edit criterion**). **Settings, Restore default skill library** brings back the file's version and keeps your logs.
 

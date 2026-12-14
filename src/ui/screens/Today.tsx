@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { SCHEDULE_LABELS } from "../../data/templates";
-import { dayKeyOf, weekStart } from "../../engine/dates";
+import { STEP_PLAIN } from "../../data/plain";
+import { addDays, dayKeyOf, weekStart } from "../../engine/dates";
+import { levelUpStatus, plainTarget, weekStreak } from "../../engine/plain";
 import { nextUp } from "../../engine/progress";
 import { deloadTarget } from "../../engine/warnings";
 import { logBodyweight, toggleHabit } from "../actions";
-import { Button, cx, fmtDate, fmtTarget, fmtValue, LinkButton, Page, Panel, PriorityTag, Section, WarningCard } from "../components/ui";
+import { Button, cx, fmtDate, fmtValue, isHoldMetric, LinkButton, Page, Panel, PriorityTag, Section, WarningCard } from "../components/ui";
 import { stepLabel, useApp } from "../data";
 import { href } from "../router";
 
@@ -25,7 +27,8 @@ export function TodayScreen() {
 
   return (
     <Page title={weekday}>
-      <p className="-mt-3 mb-5 text-mute">{fmtDate(today, { day: "numeric", month: "long" })}, week {deload.weekNumber} of your program</p>
+      <p className="-mt-3 mb-4 text-mute">{fmtDate(today, { day: "numeric", month: "long" })}, week {deload.weekNumber} of your program</p>
+      <WeekStrip />
 
       {!settings.onboarded && (
         <Panel className="mb-5 border border-amber/40">
@@ -49,10 +52,10 @@ export function TodayScreen() {
               key={`reg-${r.stepId}`}
               w={{
                 id: r.stepId, rule: "E8", level: "warn",
-                title: `${stepLabel(data, r.stepId)}: 3 sessions without a clean set`,
+                title: `${stepLabel(data, r.stepId)}: 3 sessions without a good-form set`,
                 message: [
-                  r.previousStepId && `Go back to ${r.previousStepId} ${stepLabel(data, r.previousStepId)} for a while.`,
-                  r.regression && `Or regress: ${r.regression}`,
+                  r.previousStepId && `Go back to ${stepLabel(data, r.previousStepId)} for a while.`,
+                  r.regression && `Or try an easier version: ${r.regression}`,
                 ].filter(Boolean).join(" "),
               }}
             />
@@ -66,7 +69,7 @@ export function TodayScreen() {
             <>
               <p className="mb-3 text-sm text-mute">
                 {template.duration}. {template.items.filter((i) => i.stepId).length} logged exercises.
-                {deload.isDeload && " Deload week: hold targets are halved."}
+                {deload.isDeload && " Easy week: hold targets are halved so you can recover."}
               </p>
               <LinkButton to={`/log?template=${template.id}`} variant="primary" className="w-full !min-h-14 text-lg">
                 Start session
@@ -136,17 +139,23 @@ export function TodayScreen() {
                   </span>
                   {step ? (
                     <>
-                      <span className="block font-600">
-                        <span className="num text-mute">{step.id}</span> {step.name}
-                      </span>
-                      <span className="block text-sm text-mute">
-                        Target {fmtTarget(step, deload.isDeload ? deloadTarget(step) : step.target)}
-                        {p && p.best > 0 && `. Best ${fmtValue(step.metric, p.best)}`}
-                        {p && p.cleanSessionsAtTarget > 0 && `. ${p.cleanSessionsAtTarget}/${settings.achieveAfterCleanSessions} clean sessions`}
-                      </span>
+                      <span className="block font-600">{step.name}</span>
+                      <span className="block text-sm text-mute">{step.metric === "check" ? `Checklist: ${STEP_PLAIN[step.id]?.look ?? step.criterion}` : plainTarget(step, data.bodyweightKg, deload.isDeload ? deloadTarget(step) : step.target)}</span>
+                      {p && step.metric !== "check" && (
+                        <span className="mt-2 flex items-center gap-2">
+                          <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-line">
+                            <span className="block h-full rounded-full bg-amber" style={{ width: `${Math.min(100, (100 * p.best) / (deload.isDeload ? deloadTarget(step) : step.target))}%` }} />
+                          </span>
+                          <span className="num shrink-0 text-sm text-mute">{p.best > 0 ? `best ${fmtValue(step.metric, p.best)}` : isHoldMetric(step.metric) ? "no hold yet" : "no reps yet"}</span>
+                        </span>
+                      )}
+                      {p && p.cleanSessionsAtTarget > 0 && (
+                        <span className="mt-1 block text-xs text-amber">{levelUpStatus(p.cleanSessionsAtTarget, settings.achieveAfterCleanSessions)}</span>
+                      )}
+                      {p?.best === 0 && step.metric !== "check" && STEP_PLAIN[step.id] && <span className="mt-1 block text-xs text-mute">{STEP_PLAIN[step.id].look}</span>}
                     </>
                   ) : (
-                    <span className="block font-600 text-sage">Ladder complete</span>
+                    <span className="block font-600 text-sage">Top of the ladder reached</span>
                   )}
                   {dose?.tooSoon && <span className="mt-1 block text-xs text-amber">{dose.hints[dose.hints.length - 1]}</span>}
                 </a>
@@ -184,5 +193,54 @@ function QuickBodyweight() {
       </form>
       {saved && <p className="mt-1 text-sm text-sage">Weight saved.</p>}
     </Section>
+  );
+}
+
+/** This week at a glance: which days you trained, and how many weeks in a row you've hit your sessions. */
+function WeekStrip() {
+  const { entries, settings, templates, today } = useApp();
+  const templateIds = new Set(templates.map((t) => t.id));
+  const target = Object.values(settings.schedule).filter((v) => templateIds.has(v)).length || 2;
+  const { streak, thisWeek, metThisWeek } = weekStreak(entries.map((e) => e.date), today, target);
+  const monday = weekStart(today);
+  const days = Array.from({ length: 7 }, (_, k) => addDays(monday, k));
+  const trained = new Set(thisWeek);
+  const left = Math.max(0, target - thisWeek.length);
+  return (
+    <Panel className="mb-6">
+      <ol className="grid grid-cols-7 gap-1.5" aria-label="This week">
+        {days.map((d) => {
+          const key = dayKeyOf(d);
+          const planned = templateIds.has(settings.schedule[key]);
+          const done = trained.has(d);
+          return (
+            <li key={d} className="flex flex-col items-center gap-1">
+              <span className={cx("text-xs", d === today ? "font-700 text-chalk" : "text-mute")}>{key.slice(0, 2)}</span>
+              <span
+                className={cx(
+                  "flex h-9 w-full items-center justify-center rounded-lg text-sm font-700",
+                  done ? "bg-amber text-bg" : planned ? "border-2 border-dashed border-amber/50" : "bg-raised",
+                  d === today && !done && "ring-2 ring-chalk/70",
+                )}
+                aria-label={`${key}${done ? ", trained" : planned ? ", session planned" : ""}`}
+              >
+                {done ? "✓" : ""}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="mt-3 flex items-baseline justify-between gap-2 text-sm">
+        <span>
+          {metThisWeek ? <span className="text-sage">Week done: {thisWeek.length} sessions.</span> : <span>{thisWeek.length} of {target} sessions this week{left ? `, ${left} to go` : ""}.</span>}
+        </span>
+        {streak > 0 && (
+          <span className="shrink-0">
+            <span className="num text-xl font-700 text-amber">{streak}</span>
+            <span className="text-mute"> week{streak === 1 ? "" : "s"} in a row</span>
+          </span>
+        )}
+      </p>
+    </Panel>
   );
 }

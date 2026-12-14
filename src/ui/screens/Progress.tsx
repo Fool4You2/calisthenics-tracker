@@ -77,7 +77,7 @@ export function ProgressScreen({ stepId }: { stepId?: string }) {
                 <XAxis dataKey="date" {...AXIS} />
                 <YAxis {...AXIS} allowDecimals={false} />
                 <Tooltip {...TIP} formatter={(v) => fmtValue(metric, Number(v))} />
-                <Line type="monotone" dataKey="best" name="Best clean set" stroke="#ebb04b" strokeWidth={2.5} dot={{ r: 3 }} />
+                <Line type="monotone" dataKey="best" name="Best set, good form" stroke="#ebb04b" strokeWidth={2.5} dot={{ r: 3 }} />
               </LineChart>
             </ResponsiveContainer>
           </div>

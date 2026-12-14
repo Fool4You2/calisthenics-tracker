@@ -19,13 +19,19 @@ export function fmtValue(metric: Metric | undefined, v: number): string {
 }
 
 export function fmtTarget(step: Step, target = step.target): string {
-  if (step.metric === "check") return "Criterion met cleanly";
+  if (step.metric === "check") return "Checklist done";
   const unit = isHoldMetric(step.metric) ? `${target} s` : `${target} reps`;
   const sets = step.sets && step.sets > 1 ? `${step.sets} x ` : "";
   const side = isSideMetric(step.metric) ? " each side" : "";
   const weighted = step.minAddedPctBW ? ` at +${step.minAddedPctBW}% bodyweight` : "";
   return `${sets}${unit}${side}${weighted}`;
 }
+
+/** Drop the spec's source codes like "(T8)" from text shown to the user. */
+export const stripRefs = (s: string) => s.replace(/\s*\(T\d+\)/g, "");
+
+/** Lower-case a name for use mid-sentence, leaving initials like "L-sit" alone. */
+export const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 
 export function fmtDate(iso: string, opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" }) {
   const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T12:00:00`) : new Date(iso);
@@ -164,8 +170,8 @@ const STATUS_STYLE: Record<Status | "skipped", string> = {
   skipped: "text-mute border-line line-through",
 };
 const STATUS_TEXT: Record<Status | "skipped", string> = {
-  locked: "Locked", available: "Available", in_progress: "In progress", achieved: "Achieved",
-  maintenance: "Maintenance", unknown: "Untested", skipped: "Skipped",
+  locked: "Locked", available: "Ready to start", in_progress: "Working on it", achieved: "Done",
+  maintenance: "Keeping it", unknown: "Not tested yet", skipped: "Skipped",
 };
 
 export function StatusChip({ status, skipped }: { status: Status; skipped?: boolean }) {
@@ -179,7 +185,7 @@ const PRIORITY_STYLE: Record<Priority, string> = {
   maintenance: "bg-steel/15 text-steel",
   parked: "bg-transparent text-mute border border-line",
 };
-const PRIORITY_TEXT: Record<Priority, string> = { focus: "Focus", secondary: "Secondary", maintenance: "Maintenance", parked: "Parked" };
+const PRIORITY_TEXT: Record<Priority, string> = { focus: "Focus", secondary: "Training", maintenance: "Keeping it", parked: "On hold" };
 
 export function PriorityTag({ priority }: { priority: Priority }) {
   return <span className={cx("rounded-md px-2 py-0.5 text-xs font-600", PRIORITY_STYLE[priority])}>{PRIORITY_TEXT[priority]}</span>;

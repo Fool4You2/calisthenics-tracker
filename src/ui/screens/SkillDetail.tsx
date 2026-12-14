@@ -1,14 +1,17 @@
 import { useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { SKILL_PLAIN, STEP_PLAIN } from "../../data/plain";
 import { EQUIPMENT_LABELS } from "../../data/skills";
 import { evaluateGate } from "../../engine/gates";
+import { levelUpStatus, plainTarget } from "../../engine/plain";
 import { isPassed } from "../../engine/progress";
 import type { Metric, Priority, Skill, Step } from "../../engine/types";
 import { deloadTarget, wouldExceedCap } from "../../engine/warnings";
 import { clearOverride, deleteEntry, setOverride, setSkillPriority, updateStep } from "../actions";
 import {
-  Button, ConfirmSheet, cx, Field, fmtDate, fmtTarget, fmtValue, isHoldMetric, LinkButton, Page, Panel, Section, StatusChip,
+  Button, ConfirmSheet, cx, Field, fmtDate, fmtTarget, fmtValue, isHoldMetric, LinkButton, Page, Panel, Section, StatusChip, stripRefs,
 } from "../components/ui";
+import { FormViewer } from "../components/FormFigure";
 import { stepLabel, useApp } from "../data";
 import { href } from "../router";
 import { hasEquipment } from "./Skills";
@@ -17,9 +20,9 @@ export const SKILL_GATE: Record<string, string> = { OA: "OA0", PR: "PRESS", MU: 
 
 const PRIORITIES: { p: Priority; label: string }[] = [
   { p: "focus", label: "Focus" },
-  { p: "secondary", label: "Secondary" },
-  { p: "maintenance", label: "Maintain" },
-  { p: "parked", label: "Park" },
+  { p: "secondary", label: "Training" },
+  { p: "maintenance", label: "Keep it" },
+  { p: "parked", label: "On hold" },
 ];
 
 export function SkillDetailScreen({ skillId, stepId }: { skillId?: string; stepId?: string }) {
@@ -45,6 +48,7 @@ export function SkillDetailScreen({ skillId, stepId }: { skillId?: string; stepI
 
   return (
     <Page title={skill.name} back="/skills">
+      {SKILL_PLAIN[skill.id] && <p className="-mt-1 mb-4 text-mute">{SKILL_PLAIN[skill.id]}</p>}
       <div className="mb-4 grid grid-cols-4 gap-1 rounded-xl bg-surface p-1" role="radiogroup" aria-label="Priority">
         {PRIORITIES.map(({ p, label }) => {
           const disabled = !eqOk && p !== "parked";
@@ -68,7 +72,7 @@ export function SkillDetailScreen({ skillId, stepId }: { skillId?: string; stepI
         </p>
       )}
 
-      <p className="mb-2 text-chalk/90">{skill.notes}</p>
+      <p className="mb-2 text-chalk/90">{stripRefs(skill.notes)}</p>
       {dose && (
         <ul className="mb-4 space-y-1 text-sm text-mute">
           {dose.hints.map((h) => (
@@ -132,13 +136,12 @@ function Rung({ skill, step, open, last }: { skill: Skill; step: Step; open: boo
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <span className="num mr-1.5 text-mute">{step.id}</span>
             <span className="font-600">{step.name}</span>
             {step.optional && <span className="ml-1.5 text-xs text-mute">optional</span>}
           </div>
           {p && <StatusChip status={p.status} skipped={p.skipped} />}
         </div>
-        <p className="mt-0.5 text-sm text-mute">{step.criterion}</p>
+        <p className="mt-0.5 text-sm text-mute">{STEP_PLAIN[step.id]?.look ?? step.criterion}</p>
       </a>
       {open && <StepPanel skill={skill} step={step} />}
     </li>
@@ -162,37 +165,44 @@ function StepPanel({ skill, step }: { skill: Skill; step: Step }) {
 
   return (
     <Panel className="mb-3 bg-raised/60">
-      <dl className="mb-3 grid grid-cols-3 gap-2 text-center">
+      <div className="mb-4">
+        <FormViewer stepId={step.id} label={step.name} />
+      </div>
+      <p className="mb-1 text-sm text-mute">The test</p>
+      <p className="mb-3 font-600">{plainTarget(step, data.bodyweightKg, deload.isDeload ? deloadTarget(step) : step.target)}</p>
+      <dl className="mb-2 grid grid-cols-3 gap-2 text-center">
         <div>
           <dt className="text-xs text-mute">Target</dt>
           <dd className="num text-lg font-600 leading-tight">{fmtTarget(step, deload.isDeload ? deloadTarget(step) : step.target)}</dd>
         </div>
         <div>
-          <dt className="text-xs text-mute">Best clean</dt>
+          <dt className="text-xs text-mute">Your best</dt>
           <dd className="num text-lg font-600">{p.best ? fmtValue(step.metric, p.best) : "None yet"}</dd>
         </div>
         <div>
-          <dt className="text-xs text-mute">Clean streak</dt>
+          <dt className="text-xs text-mute">Sessions at target</dt>
           <dd className="num text-lg font-600">{p.cleanSessionsAtTarget}/{settings.achieveAfterCleanSessions}</dd>
         </div>
       </dl>
+      {!isPassed(p) && <p className="mb-3 text-center text-sm text-amber">{levelUpStatus(p.cleanSessionsAtTarget, settings.achieveAfterCleanSessions)}</p>}
+      {step.metric !== "check" && <p className="mb-2 text-xs text-mute">Coach's wording: {step.criterion}</p>}
       {step.altTarget !== undefined && <p className="mb-2 text-sm text-mute">Also passes with one clean {fmtValue(step.metric, step.altTarget)} set (alternative source).</p>}
       {deload.isDeload && isHoldMetric(step.metric) && <p className="mb-2 text-sm text-steel">Deload week: hold target halved from {step.target} s.</p>}
       {p.achievedOn && <p className="mb-2 text-sm text-sage">Achieved {fmtDate(p.achievedOn, { day: "numeric", month: "long", year: "numeric" })}.</p>}
 
       {step.cues.length > 0 && (
         <ul className="mb-3 list-disc space-y-0.5 pl-5 text-sm">
-          {step.cues.map((c) => <li key={c}>{c}</li>)}
+          {step.cues.map((c) => <li key={c}>{stripRefs(c)}</li>)}
         </ul>
       )}
-      {step.regression && <p className="mb-3 text-sm"><span className="text-mute">Regression: </span>{step.regression}</p>}
+      {step.regression && <p className="mb-3 text-sm"><span className="text-mute">Too hard for now? Try: </span>{step.regression}</p>}
       {step.requires.length > 0 && (
         <p className="mb-3 text-sm text-mute">
-          Requires:{" "}
+          Do these first:{" "}
           {step.requires.map((r, i) => (
             <span key={r}>
               {i > 0 && ", "}
-              <span className={isPassed(progress[r]) ? "text-sage" : "text-chalk"}>{r} {stepLabel(data, r)}</span>
+              <span className={isPassed(progress[r]) ? "text-sage" : "text-chalk"}>{stepLabel(data, r)}{isPassed(progress[r]) ? " ✓" : ""}</span>
             </span>
           ))}
         </p>
@@ -217,11 +227,11 @@ function StepPanel({ skill, step }: { skill: Skill; step: Step }) {
       <div className="mb-3 flex flex-wrap gap-2">
         <LinkButton to={`/log?step=${step.id}`} variant="primary" className="flex-1">Log now</LinkButton>
         {!isPassed(p) && <Button onClick={() => setOverride(step.id, { status: "achieved" })}>I can already do this</Button>}
-        {p.status === "achieved" && <Button onClick={() => setOverride(step.id, { status: "maintenance" })}>Maintain only</Button>}
+        {p.status === "achieved" && <Button onClick={() => setOverride(step.id, { status: "maintenance" })}>Just keep it</Button>}
         {!isPassed(p) && (
-          <Button variant="ghost" onClick={() => setOverride(step.id, { skipped: !p.skipped })}>{p.skipped ? "Unskip" : "Skip this rung"}</Button>
+          <Button variant="ghost" onClick={() => setOverride(step.id, { skipped: !p.skipped })}>{p.skipped ? "Unskip" : "Skip this step"}</Button>
         )}
-        {ov && (ov.status || ov.skipped) && <Button variant="ghost" onClick={() => clearOverride(step.id)}>Clear manual status</Button>}
+        {ov && (ov.status || ov.skipped) && <Button variant="ghost" onClick={() => clearOverride(step.id)}>Undo my change</Button>}
       </div>
 
       {history.length > 0 && (
@@ -248,7 +258,7 @@ function StepPanel({ skill, step }: { skill: Skill; step: Step }) {
       )}
 
       <Button variant="ghost" className="-ml-4" onClick={() => setEditing((v) => !v)} aria-expanded={editing}>
-        {editing ? "Close criterion editor" : "Edit criterion"}
+        {editing ? "Close editor" : "Edit this step's target"}
       </Button>
       {editing && <StepEditor step={step} onDone={() => setEditing(false)} />}
 
@@ -329,7 +339,7 @@ export function StepEditor({ step, onDone }: { step: Step; onDone: () => void })
       <Field label="Added load, % of bodyweight" hint="Leave empty for unweighted steps.">
         <input inputMode="decimal" value={f.minAddedPctBW} onChange={(e) => set("minAddedPctBW", e.target.value)} placeholder="None" />
       </Field>
-      <Field label="Regression"><input value={f.regression} onChange={(e) => set("regression", e.target.value)} /></Field>
+      <Field label="Easier version, if it's too hard"><input value={f.regression} onChange={(e) => set("regression", e.target.value)} /></Field>
       <Field label="Cues, one per line"><textarea rows={3} value={f.cues} onChange={(e) => set("cues", e.target.value)} /></Field>
       <label className="mb-4 flex min-h-11 items-center gap-3">
         <input type="checkbox" checked={f.optional} onChange={(e) => set("optional", e.target.checked)} />

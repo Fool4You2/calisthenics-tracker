@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dayKeyOf } from "../../engine/dates";
+import { STEP_PLAIN } from "../../data/plain";
+import { levelUpStatus } from "../../engine/plain";
 import { computeProgress, isPassed, nextUp } from "../../engine/progress";
 import type { Entry, Joint, Metric, PainFlag, SetRecord, Side, Step } from "../../engine/types";
 import { deloadTarget } from "../../engine/warnings";
 import { markHabit, saveEntries } from "../actions";
+import { FormViewer, hasForm } from "../components/FormFigure";
 import { HoldTimer, RestBar, unlockAudio, useWakeLock } from "../components/timers";
 import {
   Button, ConfirmSheet, cx, Field, fmtTarget, fmtValue, isHoldMetric, isSideMetric, LinkButton, Page, Panel, Section, Stepper, Toggle,
@@ -47,8 +50,15 @@ function itemForStep(data: AppData, stepId: string, metric?: Metric): DraftItem 
   return { key: uid(), stepId, label: stepLabel(data, stepId), metric: step?.metric ?? metric ?? "reps", sets: [], pain: [], done: false };
 }
 
+interface LevelUp {
+  step: Step;
+  ladder: Step[];
+  next?: Step;
+}
+
 interface Summary {
-  newlyAchieved: Step[];
+  levelUps: LevelUp[];
+  closer: { step: Step; status: string }[];
   bests: { label: string; metric?: Metric; value: number; prev: number }[];
   saved: number;
 }
@@ -163,6 +173,14 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
     const before = data.progress;
     const after = computeProgress(data.skills, [...data.entries, ...newEntries], data.overrides, ctx);
     const newlyAchieved = data.skills.flatMap((s) => s.steps).filter((s) => isPassed(after[s.id]) && !isPassed(before[s.id]));
+    const levelUps: LevelUp[] = newlyAchieved.map((st) => {
+      const skill = data.skillById.get(st.skillId)!;
+      return { step: st, ladder: skill.steps.filter((x) => !x.optional || x.id === st.id), next: nextUp(skill, after) };
+    });
+    const closer = newEntries
+      .map((e) => data.stepById.get(e.stepId))
+      .filter((st): st is Step => !!st && !isPassed(after[st.id]) && after[st.id].cleanSessionsAtTarget > (before[st.id]?.cleanSessionsAtTarget ?? 0))
+      .map((st) => ({ step: st, status: levelUpStatus(after[st.id].cleanSessionsAtTarget, data.settings.achieveAfterCleanSessions) }));
     const bests: Summary["bests"] = [];
     for (const e of newEntries) {
       const clean = e.sets.filter((s) => s.clean && !s.assisted).map((s) => s.value);
@@ -173,7 +191,7 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
     }
     await saveEntries(newEntries);
     for (const i of draft.items) if (i.habitId && (i.done || i.sets.length)) await markHabit(i.habitId);
-    onFinished({ newlyAchieved, bests, saved: newEntries.length });
+    onFinished({ levelUps, closer, bests, saved: newEntries.length });
   };
 
   return (
@@ -183,7 +201,7 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
     >
       <div className="-mt-1 mb-4 flex flex-wrap gap-2">
         <Toggle on={draft.deload} onChange={(v) => setDraft({ ...draft, deload: v })} tone="sage">
-          Deload {draft.deload ? "on" : "off"}
+          Easy week {draft.deload ? "on" : "off"}
         </Toggle>
         <Toggle
           on={leadIn > 0}
@@ -196,7 +214,7 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
           3 s lead-in
         </Toggle>
       </div>
-      {draft.deload && <p className="mb-4 text-sm text-steel">Deload: hold targets are halved, skip weighted work. These sessions won't count toward clean sessions at target.</p>}
+      {draft.deload && <p className="mb-4 text-sm text-steel">Easy week: hold targets are halved and weighted work is skipped. These sessions don't count toward levelling up.</p>}
 
       <ul className="space-y-2">
         {draft.items.map((item) => (
@@ -280,6 +298,7 @@ function ExerciseItem({
   const [kg, setKg] = useState("");
   const [manual, setManual] = useState("");
   const [painOpen, setPainOpen] = useState(item.pain.some((p) => p.level > 0));
+  const [showForm, setShowForm] = useState(false);
   const weighted = !!step?.minAddedPctBW || /pull-up|chin-up|dip/i.test(item.label);
 
   const add = (value: number, isClean = clean) => {
@@ -301,7 +320,6 @@ function ExerciseItem({
       <button onClick={onToggle} aria-expanded={open} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left">
         <span className="min-w-0 flex-1">
           <span className="block font-600">
-            {step && <span className="num mr-1.5 text-mute">{step.id}</span>}
             {item.label}
           </span>
           <span className="block text-sm text-mute">
@@ -316,14 +334,23 @@ function ExerciseItem({
         <div className="px-4 pb-4">
           {step && p && (
             <p className="mb-3 text-sm text-mute">
-              {step.criterion}. Best {p.best ? fmtValue(metric, p.best) : "none yet"}, {p.cleanSessionsAtTarget}/{data.settings.achieveAfterCleanSessions} clean sessions.
-              {p.status === "locked" && " This step's prerequisites aren't met yet; you can still log it."}
+              {STEP_PLAIN[step.id]?.look ?? step.criterion} Your best: {p.best ? fmtValue(metric, p.best) : "none yet"}.{" "}
+              {!isPassed(p) && <span className="text-amber">{levelUpStatus(p.cleanSessionsAtTarget, data.settings.achieveAfterCleanSessions)}.</span>}
+              {p.status === "locked" && " You haven't done the earlier steps yet, but you can still log it."}
             </p>
+          )}
+          {step && hasForm(step.id) && (
+            <div className="mb-3">
+              <button type="button" onClick={() => setShowForm((v) => !v)} aria-expanded={showForm} className="min-h-11 text-sm font-600 text-amber">
+                {showForm ? "Hide the drawing" : "Show me how it looks"}
+              </button>
+              {showForm && <FormViewer stepId={step.id} label={step.name} compact />}
+            </div>
           )}
 
           <div className="mb-3 flex flex-wrap gap-2">
-            <Toggle on={clean} onChange={setClean} tone="sage">{clean ? "Clean form" : "Form broke"}</Toggle>
-            {metric !== "check" && <Toggle on={assisted} onChange={setAssisted}>Assisted</Toggle>}
+            <Toggle on={clean} onChange={setClean} tone="sage">{clean ? "Good form" : "Form broke"}</Toggle>
+            {metric !== "check" && <Toggle on={assisted} onChange={setAssisted}>Had help (band, spotter)</Toggle>}
             {isSideMetric(metric) && (
               <div className="flex overflow-hidden rounded-xl border border-line" role="radiogroup" aria-label="Side">
                 {(["L", "R"] as Side[]).map((s) => (
@@ -464,38 +491,71 @@ function Picker({ onPick, onClose }: { onPick: (i: DraftItem) => void; onClose: 
 }
 
 function SummaryView({ summary, onClose }: { summary: Summary; onClose: () => void }) {
+  const { levelUps, closer, bests } = summary;
   return (
-    <Page title="Session saved">
+    <Page title={levelUps.length ? "Level up" : "Session saved"}>
       <p className="-mt-2 mb-6 text-mute">{summary.saved} exercise{summary.saved === 1 ? "" : "s"} logged.</p>
-      {summary.newlyAchieved.length > 0 && (
-        <Section title="Steps achieved">
-          <ul className="space-y-2">
-            {summary.newlyAchieved.map((s) => (
-              <li key={s.id} className="rounded-2xl bg-sage/15 p-4 ring-1 ring-sage/50">
-                <span className="num mr-2 text-sage">{s.id}</span>
-                <span className="font-600">{s.name}</span>
-                <a className="mt-1 block text-sm text-sage underline" href={`#/skill/${s.skillId}`}>See what it unlocks</a>
-              </li>
-            ))}
+      {levelUps.length > 0 && (
+        <Section>
+          <ul className="space-y-3">
+            {levelUps.map(({ step, ladder, next }) => {
+              const idx = ladder.findIndex((x) => x.id === step.id);
+              return (
+                <li key={step.id} className="rounded-2xl bg-sage/12 p-4 ring-1 ring-sage/50">
+                  <ol className="mb-4 flex h-24 items-end gap-1.5" aria-label={`Step ${idx + 1} of ${ladder.length} reached`}>
+                    {ladder.map((x, k) => (
+                      <li key={x.id} className="flex-1 overflow-hidden rounded-md bg-line" style={{ height: `${25 + (75 * (k + 1)) / ladder.length}%` }}>
+                        {k <= idx && <span className={cx("block h-full w-full bg-sage", k === idx && "rung-fill")} />}
+                      </li>
+                    ))}
+                  </ol>
+                  <div className="pop">
+                    <p className="text-sm text-sage">You reached step {idx + 1} of {ladder.length}</p>
+                    <p className="num text-3xl font-700 leading-tight">{step.name}</p>
+                    {next && (
+                      <p className="mt-2 text-sm">
+                        <span className="text-mute">Unlocked next: </span>
+                        <a className="font-600 underline" href={`#/skill/${next.skillId}/${next.id}`}>{next.name}</a>
+                        <span className="block text-mute">{STEP_PLAIN[next.id]?.look}</span>
+                      </p>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </Section>
       )}
-      {summary.bests.length > 0 && (
-        <Section title="New bests">
+      {bests.length > 0 && (
+        <Section title="New personal bests">
           <ul className="divide-y divide-line rounded-2xl bg-surface">
-            {summary.bests.map((b) => (
-              <li key={b.label} className="flex items-baseline justify-between p-4">
+            {bests.map((b) => (
+              <li key={b.label} className="flex items-baseline justify-between gap-3 p-4">
                 <span>{b.label}</span>
-                <span>
+                <span className="shrink-0 text-right">
                   <span className="num text-2xl font-700 text-amber">{fmtValue(b.metric, b.value)}</span>
-                  {b.prev > 0 && <span className="ml-2 text-sm text-mute">was {fmtValue(b.metric, b.prev)}</span>}
+                  {b.prev > 0 && <span className="block text-sm text-sage">+{fmtValue(b.metric, Math.round((b.value - b.prev) * 10) / 10)}</span>}
                 </span>
               </li>
             ))}
           </ul>
         </Section>
       )}
-      {!summary.newlyAchieved.length && !summary.bests.length && <p className="mb-6">No new bests this time. Consistent clean sessions are what move you up the ladder.</p>}
+      {closer.length > 0 && (
+        <Section title="Getting closer">
+          <ul className="space-y-2">
+            {closer.map(({ step, status }) => (
+              <li key={step.id} className="rounded-2xl bg-surface p-4">
+                <span className="block font-600">{step.name}</span>
+                <span className="text-sm text-amber">{status}</span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      {!levelUps.length && !bests.length && !closer.length && (
+        <p className="mb-6">Saved. No new records today, and that's normal: steady sessions at good form are what move you up.</p>
+      )}
       <div className="flex gap-2">
         <LinkButton to="/" variant="primary" className="flex-1">Back to today</LinkButton>
         <Button onClick={onClose} className="flex-1">Log another</Button>

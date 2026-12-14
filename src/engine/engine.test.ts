@@ -269,7 +269,7 @@ describe("E7 pain", () => {
     const w = painWarnings([pained("2026-12-03", 2), pained("2026-12-14", 2, "wrist", "PL1")], "2026-12-15");
     expect(w).toHaveLength(1);
     expect(w[0].level).toBe("warn");
-    expect(w[0].message).toMatch(/step back one rung/i);
+    expect(w[0].message).toMatch(/go back one step/i);
     expect(w[0].message).toContain("not medical advice");
     expect(w[0].stepIds).toEqual(["HS2", "PL1"]);
   });

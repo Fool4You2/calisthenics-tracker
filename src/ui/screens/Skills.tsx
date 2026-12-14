@@ -31,7 +31,7 @@ export function SkillsScreen() {
       <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter skills">
         {(["active", "parked", "all"] as Filter[]).map((f) => (
           <Toggle key={f} on={filter === f} onChange={() => setFilter(f)}>
-            {f === "active" ? "Active" : f === "parked" ? "Parked" : "All"}
+            {f === "active" ? "Training" : f === "parked" ? "On hold" : "All"}
           </Toggle>
         ))}
         <Toggle on={usableOnly} onChange={setUsableOnly}>My equipment only</Toggle>
@@ -59,10 +59,10 @@ export function SkillsScreen() {
                   {next ? (
                     <>
                       <span className="text-mute">Next: </span>
-                      <span className="num text-mute">{next.id}</span> {next.name}
+                      {next.name}
                     </>
                   ) : (
-                    <span className="text-sage">Every step achieved</span>
+                    <span className="text-sage">Every step done</span>
                   )}
                 </p>
                 {missingEq && (

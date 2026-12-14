@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { SKILL_PLAIN, STEP_PLAIN } from "../data/plain";
+import { SKILLS } from "../data/skills";
+import { levelUpStatus, plainTarget, weekStreak } from "./plain";
+import type { Step } from "./types";
+
+const step = (over: Partial<Step>): Step => ({
+  id: "X1", skillId: "X", order: 1, name: "X", criterion: "", metric: "hold_s", target: 10, requires: [], cues: [], src: "", ...over,
+});
+
+describe("plain-language library", () => {
+  it("describes every skill and every step", () => {
+    for (const s of SKILLS) {
+      expect(SKILL_PLAIN[s.id], s.id).toBeTruthy();
+      for (const st of s.steps) expect(STEP_PLAIN[st.id]?.look, st.id).toBeTruthy();
+    }
+  });
+  it("gives every checklist step a plain test", () => {
+    for (const st of SKILLS.flatMap((s) => s.steps).filter((s) => s.metric === "check")) {
+      expect(STEP_PLAIN[st.id]?.test, st.id).toBeTruthy();
+    }
+  });
+  it("has no entries for steps that don't exist", () => {
+    const ids = new Set(SKILLS.flatMap((s) => s.steps.map((st) => st.id)));
+    for (const id of Object.keys(STEP_PLAIN)) expect(ids.has(id), id).toBe(true);
+  });
+});
+
+describe("plainTarget", () => {
+  it("phrases holds", () => {
+    expect(plainTarget(step({ metric: "hold_s", target: 20, sets: 3 }))).toBe("Hold it for 20 seconds, 3 times");
+    expect(plainTarget(step({ metric: "hold_s", target: 10 }))).toBe("Hold it for 10 seconds");
+    expect(plainTarget(step({ metric: "hold_s_each_side", target: 5 }))).toBe("Hold it for 5 seconds on each side");
+  });
+  it("phrases reps", () => {
+    expect(plainTarget(step({ metric: "reps", target: 6, sets: 3 }))).toBe("3 sets of 6");
+    expect(plainTarget(step({ metric: "reps", target: 5 }))).toBe("5 in a row");
+    expect(plainTarget(step({ metric: "reps", target: 1 }))).toBe("1 clean rep");
+    expect(plainTarget(step({ metric: "reps_each_side", target: 3, sets: 3 }))).toBe("3 sets of 3 on each side");
+  });
+  it("turns a bodyweight percentage into kilograms when bodyweight is known", () => {
+    const s = step({ metric: "reps", target: 1, minAddedPctBW: 20 });
+    expect(plainTarget(s, 62)).toBe("1 clean rep with at least 12.5 kg extra");
+    expect(plainTarget(s)).toBe("1 clean rep with extra weight of 20% of your bodyweight");
+  });
+  it("uses the plain test for checklist steps", () => {
+    expect(plainTarget(step({ id: "MU1", metric: "check" }))).toBe(STEP_PLAIN.MU1.test);
+  });
+});
+
+describe("weekStreak", () => {
+  // 2026-12-14 is a Monday.
+  it("counts finished weeks that met the target, and doesn't break on the week in progress", () => {
+    const dates = ["2026-11-24", "2026-11-26", "2026-12-01", "2026-12-03T18:00:00", "2026-12-08", "2026-12-10"];
+    const r = weekStreak(dates, "2026-12-14", 2);
+    expect(r.streak).toBe(3);
+    expect(r.thisWeek).toEqual([]);
+    expect(r.metThisWeek).toBe(false);
+  });
+  it("adds the current week once it's met", () => {
+    const r = weekStreak(["2026-12-08", "2026-12-10", "2026-12-14", "2026-12-16"], "2026-12-16", 2);
+    expect(r.streak).toBe(2);
+    expect(r.thisWeek).toEqual(["2026-12-14", "2026-12-16"]);
+    expect(r.metThisWeek).toBe(true);
+  });
+  it("counts several entries on one day once", () => {
+    const r = weekStreak(["2026-12-08", "2026-12-08T09:00:00", "2026-12-08T19:00:00"], "2026-12-14", 2);
+    expect(r.streak).toBe(0);
+  });
+  it("stops at a missed week", () => {
+    const r = weekStreak(["2026-11-24", "2026-11-26", "2026-12-08", "2026-12-10"], "2026-12-14", 2);
+    expect(r.streak).toBe(1);
+  });
+});
+
+describe("levelUpStatus", () => {
+  it("says how many more clean sessions are needed", () => {
+    expect(levelUpStatus(0, 2)).toBe("Hit the target in 2 sessions to level up");
+    expect(levelUpStatus(1, 2)).toBe("1 more session at target to level up");
+    expect(levelUpStatus(2, 2)).toBe("Ready to level up");
+  });
+});

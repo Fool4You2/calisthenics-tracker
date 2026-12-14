@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { SKILL_PLAIN } from "../../data/plain";
 import { EQUIPMENT_LABELS } from "../../data/skills";
 import { SCHEDULE_LABELS } from "../../data/templates";
 import { db } from "../../db/db";
@@ -7,12 +8,18 @@ import { isPassed } from "../../engine/progress";
 import { DAYS, type Equipment, type Priority, type Settings, type Skill } from "../../engine/types";
 import { activeStrengthSkills } from "../../engine/warnings";
 import { clearOverride, logBodyweight, saveProfile, saveSettings, setOverride } from "../actions";
-import { Button, cx, Field, Page, Panel } from "../components/ui";
+import { Ladder, LevelFinder } from "../components/LevelFinder";
+import { Button, cx, Field, lowerFirst, Page, Panel } from "../components/ui";
 import { useApp } from "../data";
 import { navigate } from "../router";
 import { hasEquipment } from "./Skills";
 
-const STEPS = ["Welcome", "Equipment", "Your goal", "Numbers", "Levels", "Skills", "Schedule"];
+const STEPS = ["Welcome", "Equipment", "Your goal", "Your numbers", "What to train", "Where you are now", "Your week"];
+const PRIORITY_CHOICES: { p: Priority; label: string }[] = [
+  { p: "focus", label: "Focus" },
+  { p: "secondary", label: "Training" },
+  { p: "parked", label: "On hold" },
+];
 
 /** Highest non-optional passed step per skill, or "" for none. */
 function currentLevel(skill: Skill, progress: ReturnType<typeof useApp>["progress"]): string {
@@ -37,10 +44,12 @@ export function OnboardingScreen() {
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const [priorities, setPriorities] = useState<Record<string, Priority>>(() => Object.fromEntries(skills.map((s) => [s.id, s.priority])));
   const [schedule, setSchedule] = useState(settings.schedule);
+  const [finding, setFinding] = useState<string | null>(null);
+  const [showOthers, setShowOthers] = useState(false);
 
   const n = (s: string) => (s.trim() === "" ? undefined : Number(s.replace(",", ".")));
   const inferred: { stepId: string; why: string }[] = [];
-  if ((n(nums.wallHs) ?? 0) >= 30) inferred.push({ stepId: "HSU2", why: "30 s wall handstand" });
+  if ((n(nums.wallHs) ?? 0) >= 30) inferred.push({ stepId: "HSU2", why: "a 30-second wall handstand" });
   if ((n(nums.pullUps) ?? 0) >= 12) inferred.push({ stepId: "OAP1", why: "12 strict pull-ups" });
   if ((n(nums.pullUps) ?? 0) >= 10 && (n(nums.dips) ?? 0) >= 10) inferred.push({ stepId: "MU1", why: "10+ pull-ups and dips" });
   const inferredNew = inferred.filter((x) => !isPassed(progress[x.stepId]));
@@ -97,7 +106,7 @@ export function OnboardingScreen() {
         <div className="space-y-3 text-chalk/90">
           <p className="num text-3xl font-600 leading-tight text-chalk">Handstand push-up by the end of July. One-arm handstand after that.</p>
           <p>This app tracks every skill ladder you're climbing, tells you what to train next, checks readiness for harder skills, and warns you when you take on too much.</p>
-          <p>Setup confirms your starting point. It's pre-filled from what you've said so far: crow 10-15 s, elbow lever 15-20 s, L-sit 10 s, dips 12/10/8.</p>
+          <p>Setup takes about three minutes. You'll answer a few yes-or-no questions about what you can do, and the app works out where to start. It's pre-filled from what you've said so far: crow 10-15 s, elbow lever 15-20 s, L-sit 10 s, dips 12/10/8.</p>
           <p className="text-sm text-mute">Training guidance only, not medical advice. Pain flags lead to conservative step-back suggestions; sharp pain means stop and see a doctor or physio.</p>
         </div>
       )}
@@ -125,9 +134,9 @@ export function OnboardingScreen() {
         <div className="space-y-2">
           <p className="mb-2">Your near-term goal is a handstand push-up by about the end of July 2027. Which kind?</p>
           {([
-            ["wall", "Full-range wall reps", "3-5 reps against the wall, head lightly touching the floor. Realistic in 8 months."],
-            ["freestanding", "Freestanding reps", "No wall. This can take years for many people; the wall version comes first anyway."],
-            ["both", "Both", "Wall reps as the milestone, freestanding as the stretch goal."],
+            ["wall", "Against a wall", "3-5 in a row with your feet on the wall, lowering until your head lightly touches the floor. Realistic in about 8 months."],
+            ["freestanding", "With no wall", "Balancing on your own. This can take years for many people; the wall version comes first anyway."],
+            ["both", "Both", "The wall version as the goal, no wall as a bonus goal after it."],
           ] as const).map(([v, t, d]) => (
             <button key={v} onClick={() => setHspu(v)} aria-pressed={hspu === v} className={cx("block w-full rounded-2xl p-4 text-left", hspu === v ? "bg-amber/15 ring-2 ring-amber" : "bg-surface")}>
               <span className="block font-600">{t}</span>
@@ -139,17 +148,23 @@ export function OnboardingScreen() {
 
       {i === 3 && (
         <Panel>
-          <div className="grid grid-cols-2 gap-x-3">
-            <Field label="Bodyweight (kg)"><input inputMode="decimal" value={nums.bodyweight} onChange={(e) => setNums({ ...nums, bodyweight: e.target.value })} /></Field>
-            <Field label="Strict pull-up max"><input inputMode="numeric" value={nums.pullUps} placeholder="Unknown" onChange={(e) => setNums({ ...nums, pullUps: e.target.value })} /></Field>
-            <Field label="Dip max"><input inputMode="numeric" value={nums.dips} placeholder="Unknown" onChange={(e) => setNums({ ...nums, dips: e.target.value })} /></Field>
-            <Field label="Wall handstand hold (s)"><input inputMode="numeric" value={nums.wallHs} placeholder="Unknown" onChange={(e) => setNums({ ...nums, wallHs: e.target.value })} /></Field>
-            <Field label="Planche lean hold (s)"><input inputMode="numeric" value={nums.lean} placeholder="Unknown" onChange={(e) => setNums({ ...nums, lean: e.target.value })} /></Field>
-          </div>
-          <p className="text-sm text-mute">Leave anything you haven't tested blank. Test it fresh next session and log it.</p>
+          <p className="mb-4 text-sm text-mute">Your best today, from memory is fine. Leave anything you haven't tried blank.</p>
+          <Field label="Bodyweight (kg)"><input inputMode="decimal" value={nums.bodyweight} onChange={(e) => setNums({ ...nums, bodyweight: e.target.value })} /></Field>
+          <Field label="Most pull-ups in one go" hint="Start hanging with straight arms, chin over the bar, no swinging or kicking.">
+            <input inputMode="numeric" value={nums.pullUps} placeholder="Not tested" onChange={(e) => setNums({ ...nums, pullUps: e.target.value })} />
+          </Field>
+          <Field label="Most dips in one go" hint="On parallel bars, lowering until your upper arms are level with the floor.">
+            <input inputMode="numeric" value={nums.dips} placeholder="Not tested" onChange={(e) => setNums({ ...nums, dips: e.target.value })} />
+          </Field>
+          <Field label="Longest handstand against a wall, in seconds" hint="Belly facing the wall, arms straight.">
+            <input inputMode="numeric" value={nums.wallHs} placeholder="Not tested" onChange={(e) => setNums({ ...nums, wallHs: e.target.value })} />
+          </Field>
+          <Field label="Longest planche lean, in seconds" hint="Push-up position with straight arms, shoulders leaning forward past your hands.">
+            <input inputMode="numeric" value={nums.lean} placeholder="Not tested" onChange={(e) => setNums({ ...nums, lean: e.target.value })} />
+          </Field>
           {inferredNew.length > 0 && (
-            <p className="mt-3 text-sm text-sage">
-              These numbers mean you'll start with {inferredNew.map((x) => `${x.stepId} (${x.why})`).join(", ")} marked achieved.
+            <p className="mt-1 rounded-xl bg-sage/12 p-3 text-sm text-sage">
+              Nice. With {inferredNew.map((x) => x.why).join(" and ")}, you'll start with {inferredNew.map((x) => lowerFirst(data.stepById.get(x.stepId)?.name ?? x.stepId)).join(" and ")} already done.
             </p>
           )}
         </Panel>
@@ -157,48 +172,31 @@ export function OnboardingScreen() {
 
       {i === 4 && (
         <div>
-          <p className="mb-3">For each skill: what's the hardest step you can do cleanly today? Everything below it is marked achieved.</p>
-          <ul className="space-y-3">
-            {skills.map((s) => (
-              <li key={s.id}>
-                <Field label={s.name}>
-                  <select
-                    value={levels[s.id]}
-                    onChange={(e) => {
-                      setLevels({ ...levels, [s.id]: e.target.value });
-                      setTouched(new Set(touched).add(s.id));
-                    }}
-                  >
-                    <option value="">None yet</option>
-                    {s.steps.filter((st) => !st.optional).map((st) => (
-                      <option key={st.id} value={st.id}>{st.id} {st.name}: {st.criterion}</option>
-                    ))}
-                  </select>
-                </Field>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {i === 5 && (
-        <div>
-          <p className="mb-1">Pick one focus and which skills to train now. Park the rest; they stay visible and trackable.</p>
+          <p className="mb-3">Which skills do you want to work on now?</p>
+          <dl className="mb-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-2xl bg-surface p-3 text-sm">
+            <dt className="font-600 text-amber">Focus</dt><dd className="text-mute">Your main skill. Goes first in every session. Pick one.</dd>
+            <dt className="font-600">Training</dt><dd className="text-mute">In your sessions now.</dd>
+            <dt className="font-600 text-mute">On hold</dt><dd className="text-mute">Not now. You can start it any time.</dd>
+          </dl>
           <p className={cx("mb-3 text-sm", strengthCount > settings.maxActiveStrengthSkills ? "text-coral" : "text-mute")}>
-            {strengthCount} of {settings.maxActiveStrengthSkills} strength skill slots used.
-            {strengthCount > settings.maxActiveStrengthSkills && " More goals means slower progress on each."}
+            {strengthCount > settings.maxActiveStrengthSkills
+              ? `You've picked ${strengthCount} hard strength skills. Most people progress faster with ${settings.maxActiveStrengthSkills} or fewer at once.`
+              : `${strengthCount} of up to ${settings.maxActiveStrengthSkills} hard strength skills picked.`}
           </p>
           <ul className="space-y-2">
             {projected.map((s) => {
               const eq = hasEquipment(s, equipment);
               return (
                 <li key={s.id} className="rounded-2xl bg-surface p-3">
-                  <div className="mb-2 flex items-baseline justify-between">
-                    <span className="font-600">{s.name}</span>
-                    <span className="text-xs text-mute">{s.kind === "strength" ? "Strength" : s.kind === "technique" ? "Technique" : "Mixed"}</span>
+                  <div className="mb-2">
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className="font-600">{s.name}</span>
+                      <span className="shrink-0 text-xs text-mute">{s.kind === "strength" ? "Strength" : s.kind === "technique" ? "Balance and skill" : "Strength and skill"}</span>
+                    </span>
+                    <span className="block text-sm text-mute">{SKILL_PLAIN[s.id]}</span>
                   </div>
                   <div className="grid grid-cols-3 gap-1">
-                    {(["focus", "secondary", "parked"] as Priority[]).map((p) => (
+                    {PRIORITY_CHOICES.map(({ p, label }) => (
                       <button
                         key={p}
                         disabled={!eq && p !== "parked"}
@@ -213,7 +211,7 @@ export function OnboardingScreen() {
                         }
                         className={cx("min-h-11 rounded-lg text-sm font-600 disabled:opacity-30", priorities[s.id] === p ? (p === "focus" ? "bg-amber text-bg" : "bg-raised text-chalk") : "text-mute")}
                       >
-                        {p === "focus" ? "Focus" : p === "secondary" ? "Train" : "Park"}
+                        {label}
                       </button>
                     ))}
                   </div>
@@ -225,9 +223,49 @@ export function OnboardingScreen() {
         </div>
       )}
 
+      {i === 5 && (
+        <div>
+          <p className="mb-1">Let's find where you are on each skill.</p>
+          <p className="mb-4 text-sm text-mute">Tap "Find my level" and answer yes or no for each move, easiest first. It stops at the first one you can't do yet.</p>
+          <ul className="space-y-2">
+            {skills.filter((s) => priorities[s.id] !== "parked").map((s) => (
+              <LevelCard key={s.id} skill={s} level={levels[s.id]} checked={touched.has(s.id)} onFind={() => setFinding(s.id)} />
+            ))}
+          </ul>
+          <div className="mt-5">
+            {showOthers ? (
+              <>
+                <h2 className="num mb-2 text-xl font-600">Skills on hold</h2>
+                <p className="mb-3 text-sm text-mute">Optional. Set these now so they're ready when you start them.</p>
+                <ul className="space-y-2">
+                  {skills.filter((s) => priorities[s.id] === "parked").map((s) => (
+                    <LevelCard key={s.id} skill={s} level={levels[s.id]} checked={touched.has(s.id)} onFind={() => setFinding(s.id)} />
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <Button className="w-full" onClick={() => setShowOthers(true)}>Also set levels for skills on hold</Button>
+            )}
+          </div>
+          {finding && (
+            <LevelFinder
+              skill={skills.find((s) => s.id === finding)!}
+              initialLevel={touched.has(finding) ? "" : levels[finding]}
+              bodyweightKg={n(nums.bodyweight)}
+              onCancel={() => setFinding(null)}
+              onDone={(level) => {
+                setLevels({ ...levels, [finding]: level });
+                setTouched(new Set(touched).add(finding));
+                setFinding(null);
+              }}
+            />
+          )}
+        </div>
+      )}
+
       {i === 6 && (
         <Panel>
-          <p className="mb-3 text-sm text-mute">Your two calisthenics days sit between gym days. Change them if your week has moved.</p>
+          <p className="mb-3 text-sm text-mute">What you do each day. Your two calisthenics sessions sit between gym days; change them if your week has moved.</p>
           {DAYS.map((d) => (
             <div key={d} className="mb-2 flex items-center gap-3">
               <span className="num w-10 text-lg font-600">{d}</span>
@@ -245,5 +283,25 @@ export function OnboardingScreen() {
         <Button variant="primary" className="flex-1" onClick={() => (last ? finish() : setI(i + 1))}>{last ? "Finish setup" : "Next"}</Button>
       </div>
     </Page>
+  );
+}
+
+function LevelCard({ skill, level, checked, onFind }: { skill: Skill; level: string; checked: boolean; onFind: () => void }) {
+  const steps = skill.steps.filter((s) => !s.optional).sort((a, b) => a.order - b.order);
+  const idx = steps.findIndex((s) => s.id === level);
+  const next = steps[idx + 1];
+  return (
+    <li className={cx("rounded-2xl bg-surface p-4", checked && "ring-1 ring-sage/40")}>
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <span className="font-600">{skill.name}</span>
+        {checked && <span className="shrink-0 text-xs font-600 text-sage">Checked</span>}
+      </div>
+      <Ladder steps={steps} levelIdx={idx} compact />
+      <p className="mt-2 text-sm">
+        {idx >= 0 ? <>You can do <span className="font-600">{lowerFirst(steps[idx].name)}</span>.</> : "Starting from the first step."}
+        {next ? <span className="text-mute"> Next: {lowerFirst(next.name)}.</span> : <span className="text-sage"> Top of the ladder.</span>}
+      </p>
+      <Button variant={checked ? "quiet" : "primary"} className="mt-3 w-full" onClick={onFind}>{checked ? "Check again" : "Find my level"}</Button>
+    </li>
   );
 }

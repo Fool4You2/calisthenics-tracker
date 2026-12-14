@@ -42,7 +42,7 @@ export function SettingsScreen({ section }: { section?: string }) {
     <Page title="Settings" back="/more">
       <Section title="Training rules">
         <Panel>
-          <Field label="Focus skill" hint="Gets your best energy (T2). One at a time.">
+          <Field label="Focus skill" hint="Goes first in every session, when you're freshest. One at a time.">
             <select
               value={settings.focusSkillId}
               onChange={async (e) => {
@@ -60,7 +60,7 @@ export function SettingsScreen({ section }: { section?: string }) {
           <div className="grid grid-cols-2 gap-x-3">
             <NumberSetting label="Max active strength skills" value={settings.maxActiveStrengthSkills} min={1} onSave={(n) => saveSettings({ maxActiveStrengthSkills: Math.round(n) })} />
             <NumberSetting label="Clean sessions to achieve" value={settings.achieveAfterCleanSessions} min={1} onSave={(n) => saveSettings({ achieveAfterCleanSessions: Math.round(n) })} />
-            <NumberSetting label="Deload every N weeks" value={settings.deloadEveryWeeks} hint="0 turns deloads off" onSave={(n) => saveSettings({ deloadEveryWeeks: Math.round(n) })} />
+            <NumberSetting label="Easy week every N weeks" value={settings.deloadEveryWeeks} hint="Hold targets are halved that week. 0 turns easy weeks off." onSave={(n) => saveSettings({ deloadEveryWeeks: Math.round(n) })} />
             <NumberSetting label="Rest timer (seconds)" value={settings.restTimerSec} min={10} onSave={(n) => saveSettings({ restTimerSec: Math.round(n) })} />
           </div>
           <Field label="Program start (deload cycle counts from this week)">
