@@ -11,6 +11,7 @@ import { clearOverride, deleteEntry, setOverride, setSkillPriority, updateStep }
 import {
   Button, ConfirmSheet, cx, Field, fmtDate, fmtTarget, fmtValue, isHoldMetric, LinkButton, Page, Panel, Section, StatusChip, stripRefs,
 } from "../components/ui";
+import { mistakesFor } from "../../data/coach";
 import { FormViewer } from "../components/FormFigure";
 import { stepLabel, useApp } from "../data";
 import { href } from "../router";
@@ -194,6 +195,14 @@ function StepPanel({ skill, step }: { skill: Skill; step: Step }) {
         <ul className="mb-3 list-disc space-y-0.5 pl-5 text-sm">
           {step.cues.map((c) => <li key={c}>{stripRefs(c)}</li>)}
         </ul>
+      )}
+      {mistakesFor(step.id, step.skillId).length > 0 && (
+        <div className="mb-3 rounded-xl bg-bg/60 p-3">
+          <p className="mb-1 text-sm font-600 text-amber">Watch out for</p>
+          <ul className="list-disc space-y-1 pl-5 text-sm text-chalk/85">
+            {mistakesFor(step.id, step.skillId).map((m) => <li key={m}>{m}</li>)}
+          </ul>
+        </div>
       )}
       {step.regression && <p className="mb-3 text-sm"><span className="text-mute">Too hard for now? Try: </span>{step.regression}</p>}
       {step.requires.length > 0 && (

@@ -1,0 +1,243 @@
+// Coaching knowledge, in plain words. Kept apart from the skill library (skills.ts) so it can be
+// edited without touching targets or progression rules.
+//
+// Written from commonly published coaching advice (handstand, lever, planche, flag, pistol and
+// muscle-up guides). Where coaches disagree on numbers, this says "about" or "usually" rather
+// than pretending there is one right answer. Guidance only, not medical advice.
+
+/** The faults coaches see most, for a whole skill. Keyed by skill id. */
+export const SKILL_MISTAKES: Record<string, string[]> = {
+  HS: [
+    "Arching your back like a banana. Squeeze your bottom, tighten your stomach, and stack your ribs over your hips. End the hold when the arch starts.",
+    "Letting your shoulders sag. Keep pushing the floor away so your shoulders stay high, next to your ears.",
+    "Going freestanding too soon. Early on, do most of your practice at the wall.",
+    "Skipping the wrist warm-up, even when nothing hurts.",
+    "Not filming yourself. A short phone video shows an arch you can't feel.",
+  ],
+  PR: [
+    "Jumping or kicking up instead of lifting. A press is strength, not momentum.",
+    "Not leaning far enough forward. Your shoulders have to travel past your hands before your hips can rise.",
+    "Bent elbows. Keep your arms straight, or it turns into a push-up.",
+    "Rushing before your leg-lifting strength (compression) is there. Weak hip muscles are the usual reason a press stalls.",
+  ],
+  HSU: [
+    "Elbows flaring out wide. Keep them closer in, tracking back.",
+    "Resting your head on the floor. Touch lightly and push straight back up; sitting on your neck is hard on it.",
+    "Hands too close to the wall, which makes you arch against it. Leave some space.",
+    "Arching your back or letting your neck bend back. Keep your neck in line with your body.",
+    "Rushing. Do slow wall lowerings onto a mat before the full range.",
+  ],
+  OA: [
+    "Pushing your shoulder away from the working hand. Keep a straight line from hand to hip.",
+    "Rushing the fingertip steps. Your wrist, elbow and shoulder tendons need time to adapt.",
+    "Flinging the free arm out. Reach slowly, from the elbow.",
+    "Skipping the basics. A steady 60-second handstand and a press come first.",
+  ],
+  PL: [
+    "Not leaning forward enough. Shoulders must move past your hands first.",
+    "Bending your elbows. A planche is done on straight arms.",
+    "Piking your hips up or letting them sag. Keep a straight line from shoulders to knees or toes.",
+    "Adding hold time too fast. Straight-arm moves load the wrists, elbows and biceps tendons, which adapt slowly. Two or three sessions a week is usually plenty.",
+    "Skipping wrist prep. If wrists complain, use parallettes, turn your hands out a little, or lean less.",
+  ],
+  FL: [
+    "Hips sagging. Tuck more until you can hold a straight line, then slowly stretch out.",
+    "Bent arms. They stay locked straight.",
+    "Shrugging up to your ears. Pull your shoulders down and back first, then hold them there.",
+    "Arching your lower back. Keep a tight, slightly hollow body.",
+    "Swinging into position. Control it from a still hang.",
+    "Assuming pull-up numbers tell you if you're ready. The lever needs its own training, so test the lever itself.",
+  ],
+  BL: [
+    "Forcing the stretch in skin the cat or the German hang. Stop at a strong stretch, never at pain.",
+    "Bent elbows. Keep your arms locked straight.",
+    "Loose shoulders. Hang tall, with your shoulders pulled down and held.",
+    "Jumping to the full body position too soon. This is a common cause of elbow pain.",
+    "Turning over fast. Go slowly. Your legs carry a lot of your weight.",
+  ],
+  MU: [
+    "Pulling straight up. Pull back and up in a curve, so the bar finishes near your lower chest or belly.",
+    "Not pulling high enough before you try to turn over. Train high pull-ups.",
+    "Not practising the turn-over itself. Do low-bar drills and slow lowerings.",
+    "Skipping straight-bar dips. Parallel-bar dips are not enough.",
+    "On rings, using a normal grip. Learn the false grip first, and train it so it doesn't slip when you're tired.",
+  ],
+  CP: [
+    "Jumping into the full L-sit with straight legs. Build up from a tuck.",
+    "Rounding your back and shrugging. Press your shoulders down and keep pushing the floor away.",
+    "Treating it as an ab exercise. The hip muscles that lift your legs, and your arms pushing down, matter just as much.",
+    "Hip cramps. Shorter holds, more often, until they settle.",
+  ],
+  AB: [
+    "Staying too upright. Lean forward until your weight is over your hands.",
+    "Looking straight down at your hands. Keep your eyes a little ahead.",
+    "Letting your arms bend in the crane. Lock them out.",
+    "Practising with no soft landing. Put a cushion in front of your face.",
+  ],
+  HFL: [
+    "Bottom arm bending. Keep it locked and push the pole away.",
+    "Hands not lined up, so your body twists. Stack your hands in one straight line.",
+    "Arching and pointing your chest up. Your chest should face sideways, with your hips level.",
+    "Skipping the vertical flag. It teaches one arm to push while the other pulls.",
+  ],
+  OAP: [
+    "Treating it as pure strength. Position and tendon strength matter too, so build them slowly.",
+    "Swinging or doing half reps. Start every rep from a still, full hang.",
+    "Adding more sets and a harder version in the same week. Change one thing at a time, with a rest day between sessions.",
+    "Elbows flaring out. Keep them in a stronger pulling path.",
+    "Pushing through elbow or finger pain. If it's more than mild or lasts over a day, do less and go back a step.",
+  ],
+  OPU: [
+    "Twisting your whole body. That means it's too early. Go back to a more supported version.",
+    "Rushing the volume. One-arm work is hard on the shoulder and elbow, so add reps slowly.",
+    "Letting the free hand help. It should only touch lightly, or stay out of the way.",
+  ],
+  PS: [
+    "Heels lifting. This is usually stiff ankles. Do the wall test below and stretch your calves. A small plate under your heels helps in the meantime.",
+    "Staying too upright, so you fall backward. Let your torso lean forward and your knee travel forward, with weight in the middle of your foot.",
+    "Going too low too early. Use a tall box and lower it a little over time.",
+    "Dropping fast at the bottom. Control the way down.",
+  ],
+};
+
+/** Faults for one particular step. These show first. Keyed by step id. */
+export const STEP_MISTAKES: Record<string, string[]> = {
+  HS2: [
+    "Walking in too close, with a banana back against the wall. Keep your body in one straight line, belly facing the wall.",
+  ],
+  HS4: [
+    "Freezing when you tip over. Learn to correct with your fingers (fall forward) and your palms (fall back).",
+  ],
+  FL1: [
+    "Bending your elbows to pull. A scapular pull moves only your shoulders down, with arms straight.",
+  ],
+  FL2: [
+    "Starting with your knees far from your chest. Pull them in tight first. A tight tuck is easier, and you open up slowly over weeks.",
+  ],
+  PL1: [
+    "Leaning with a rounded, sunken upper back. Push the floor away so your upper back stays rounded forward and strong.",
+  ],
+  BL1: [
+    "Going deep into the stretch on the first day. The range grows over weeks.",
+  ],
+  MU6: [
+    "Doing these drills when tired. They need fresh, sharp pulling.",
+  ],
+  CP2: [
+    "Fingers pointing forward making your wrists lock up. If wrists complain, turn your fingers out a little.",
+  ],
+  PS1: [
+    "Wall test for ankles: face a wall, toes about a hand's width away, and push one knee forward to touch it without your heel lifting. If you can't, work on your ankles first.",
+  ],
+  PS3: [
+    "Using the support to pull yourself up. Use as little help as you can.",
+  ],
+  HSU3: [
+    "Lowering too fast. Take 3-5 seconds down, then step off the wall quickly.",
+  ],
+};
+
+/** The faults to show for a step: its own first, then its skill's, up to `max`. */
+export function mistakesFor(stepId: string, skillId: string, max = 4): string[] {
+  return [...(STEP_MISTAKES[stepId] ?? []), ...(SKILL_MISTAKES[skillId] ?? [])].slice(0, max);
+}
+
+export interface WarmupPart {
+  title: string;
+  why: string;
+  moves: { name: string; how: string }[];
+}
+
+/** A typical warm-up. Quiet moves that rehearse the work without tiring you. */
+export const WARMUP: WarmupPart[] = [
+  {
+    title: "Wrists (5 to 10 minutes)",
+    why: "Do this before anything where your hands carry your weight, even if your wrists feel fine.",
+    moves: [
+      { name: "Wrist circles", how: "Hands on the floor, rock gently in a slow circle. 10 each way." },
+      { name: "Palm rocks", how: "On hands and knees, rock forward and back over your hands. Do it with fingers forward, then turned out to the sides. 10 slow rocks each." },
+      { name: "Lean and hold", how: "Lean gently onto your palms, then onto the backs of your hands. Hold each for 10 to 15 seconds. Never force it." },
+      { name: "Finger lifts", how: "In a push-up or plank position, lift one finger at a time, or do a few push-ups on your fingers. 5 to 10." },
+    ],
+  },
+  {
+    title: "Shoulders",
+    why: "Wakes up the muscles that hold your shoulders in the right place.",
+    moves: [
+      { name: "Arm circles", how: "Big, slow circles forwards and backwards. 10 each way." },
+      { name: "Shoulder push-ups", how: "In a plank with straight arms, push the floor away to round your upper back, then let your chest sink between your arms. 10." },
+      { name: "Shoulder pulls", how: "Hang from a bar and pull your shoulders down without bending your arms. 8 to 10." },
+    ],
+  },
+  {
+    title: "Body line",
+    why: "Teaches the tight, straight body shape every skill needs.",
+    moves: [
+      { name: "Hollow body hold", how: "Lie on your back, press your lower back into the floor, lift arms and legs a little. 2 holds of 20 to 30 seconds." },
+      { name: "Glute bridge", how: "Lie on your back, knees bent, lift your hips and squeeze your bottom. 10." },
+      { name: "Dead hang", how: "Hang from a bar with your shoulders down. 20 to 30 seconds." },
+    ],
+  },
+];
+
+export interface CoachNote {
+  title: string;
+  points: string[];
+}
+
+/** Rules of thumb, in the order a coach would explain them. */
+export const COACH_NOTES: CoachNote[] = [
+  {
+    title: "How to order a session",
+    points: [
+      "Warm up first, then skills (handstand, balance, holds), then strength, then core, then a little stretching.",
+      "Skills go early because they need a sharp, fresh body. Tired and sloppy practice teaches the wrong thing and is riskier.",
+      "A move you've been training for a while often changes from a skill to a strength exercise as you get stronger.",
+    ],
+  },
+  {
+    title: "How hard to go",
+    points: [
+      "Stop a set while your form is still clean. End a hold when the shape starts to break, not when you collapse.",
+      "Rest about 2 to 3 minutes between hard sets, so every set can be a good one.",
+      "For strength work, coaches often pick the hardest version you can do for 3 sets of 5 to 8 reps.",
+      "Film yourself now and then. A short video shows mistakes you can't feel.",
+      "Short, regular handstand practice (5 to 15 minutes) beats one long tiring session.",
+    ],
+  },
+  {
+    title: "When to move up",
+    points: [
+      "Hit the target in 2 sessions, then move up. The app counts this for you.",
+      "If you're stuck for weeks while sleep, food and stress are fine, it's time to try a different version or add helper drills.",
+      "Don't skip steps. Rushing is the most common reason people get hurt or stall.",
+      "Change one thing at a time: more time, more sets, or a harder version. Not all three.",
+    ],
+  },
+  {
+    title: "How often",
+    points: [
+      "Most people do well with 3 sessions a week and at least one rest day between them.",
+      "Straight-arm skills (planche, levers, crane, flag) are hardest on your tendons. Two or three sessions a week is usually enough, and add hold time slowly.",
+      "Don't start several new straight-arm skills in the same week. The app will warn you if you do.",
+    ],
+  },
+  {
+    title: "Looking after your joints",
+    points: [
+      "Muscles get stronger faster than tendons. A sudden jump in training is a common cause of sore elbows.",
+      "Warm up your wrists before every session where your hands hold your weight, even when they don't hurt.",
+      "Never force a stretch such as the German hang. A strong stretch is fine, pain is not.",
+      "If something hurts sharply, stop. If it's a dull ache that lasts more than a day, do fewer sets, go back one step, and warm up more.",
+      "This app gives training guidance only. It can't diagnose anything. If pain doesn't settle, see a physio or doctor.",
+    ],
+  },
+  {
+    title: "Rest and recovery",
+    points: [
+      "You get stronger while you rest, not while you train. Sleep and food matter.",
+      "Take an easier week every few weeks. The app halves hold targets in a deload week for this.",
+      "Cutting back is better than stopping completely. Keep moving with easier work when something is sore.",
+    ],
+  },
+];

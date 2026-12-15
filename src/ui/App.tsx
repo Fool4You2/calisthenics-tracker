@@ -7,7 +7,7 @@ import { BodyScreen } from "./screens/Body";
 import { GoalsScreen } from "./screens/Goals";
 import { LoggerScreen } from "./screens/Logger";
 import { FormGuideScreen } from "./screens/FormGuide";
-import { MoreScreen, WordsScreen } from "./screens/More";
+import { CoachScreen, MoreScreen, WordsScreen } from "./screens/More";
 import { OnboardingScreen } from "./screens/Onboarding";
 import { ProgressScreen } from "./screens/Progress";
 import { SettingsScreen } from "./screens/Settings";
@@ -20,7 +20,7 @@ const TABS = [
   { path: "/skills", match: ["skills", "skill"], label: "Skills", icon: "M6 21V3M18 21V3M6 7h12M6 12h12M6 17h12" },
   { path: "/log", match: ["log"], label: "Log", icon: "M12 5v14M5 12h14" },
   { path: "/goals", match: ["goals"], label: "Goals", icon: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-5a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z" },
-  { path: "/more", match: ["more", "progress", "body", "settings", "words", "form"], label: "More", icon: "M5 12h.01M12 12h.01M19 12h.01" },
+  { path: "/more", match: ["more", "progress", "body", "settings", "words", "form", "coach"], label: "More", icon: "M5 12h.01M12 12h.01M19 12h.01" },
 ];
 
 export function App() {
@@ -54,6 +54,7 @@ function Shell({ onboarded }: { onboarded: boolean }) {
     case "settings": screen = <SettingsScreen section={a} />; break;
     case "more": screen = <MoreScreen />; break;
     case "words": screen = <WordsScreen />; break;
+    case "coach": screen = <CoachScreen />; break;
     case "form": screen = <FormGuideScreen />; break;
     case "onboarding": screen = <OnboardingScreen />; break;
     default: screen = <TodayScreen />;

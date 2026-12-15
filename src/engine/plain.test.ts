@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { COACH_NOTES, mistakesFor, SKILL_MISTAKES, STEP_MISTAKES, WARMUP } from "../data/coach";
 import { SKILL_PLAIN, STEP_PLAIN } from "../data/plain";
 import { SKILLS } from "../data/skills";
 import { levelUpStatus, plainTarget, weekStreak } from "./plain";
@@ -78,5 +79,31 @@ describe("levelUpStatus", () => {
     expect(levelUpStatus(0, 2)).toBe("Hit the target in 2 sessions to level up");
     expect(levelUpStatus(1, 2)).toBe("1 more session at target to level up");
     expect(levelUpStatus(2, 2)).toBe("Ready to level up");
+  });
+});
+
+describe("coaching notes", () => {
+  it("covers every skill with common mistakes", () => {
+    for (const s of SKILLS) expect(SKILL_MISTAKES[s.id]?.length, s.id).toBeGreaterThanOrEqual(3);
+  });
+  it("only has step notes for steps that exist", () => {
+    const ids = new Set(SKILLS.flatMap((s) => s.steps.map((st) => st.id)));
+    for (const id of Object.keys(STEP_MISTAKES)) expect(ids.has(id), id).toBe(true);
+    for (const id of Object.keys(SKILL_MISTAKES)) expect(SKILLS.some((s) => s.id === id), id).toBe(true);
+  });
+  it("shows a step's own notes first and caps the list", () => {
+    const list = mistakesFor("FL2", "FL");
+    expect(list[0]).toBe(STEP_MISTAKES.FL2[0]);
+    expect(list.length).toBeLessThanOrEqual(4);
+    expect(mistakesFor("HS3", "HS", 2)).toHaveLength(2);
+  });
+  it("has a warm-up and notes with real content, ending in full stops", () => {
+    expect(WARMUP.length).toBeGreaterThanOrEqual(3);
+    for (const part of WARMUP) {
+      expect(part.moves.length).toBeGreaterThan(0);
+      for (const m of part.moves) expect(m.how.length).toBeGreaterThan(20);
+    }
+    for (const n of COACH_NOTES) for (const p of n.points) expect(p, p).toMatch(/[.!]$/);
+    for (const list of Object.values({ ...SKILL_MISTAKES, ...STEP_MISTAKES })) for (const p of list) expect(p, p).toMatch(/[.!]$/);
   });
 });

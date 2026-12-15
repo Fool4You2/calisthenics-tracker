@@ -1,3 +1,4 @@
+import { COACH_NOTES, WARMUP } from "../../data/coach";
 import { GLOSSARY } from "../../data/plain";
 import { Page } from "../components/ui";
 import { useApp } from "../data";
@@ -10,6 +11,7 @@ export function MoreScreen() {
     { to: "/body", title: "Body", sub: `${bodyweightKg ?? "–"} kg now, goal ${settings.targetWeightKg} kg` },
     { to: "/settings", title: "Settings", sub: "Schedule, templates, criteria, caps, backup" },
     { to: "/form", title: "Form guide", sub: "Every move drawn and moving, with the muscles it works" },
+    { to: "/coach", title: "Coach's notes", sub: "A warm-up to follow, how to order a session, and how to look after your joints" },
     { to: "/words", title: "Words explained", sub: "Tuck, straddle, clean, deload and the rest, in plain language" },
     { to: "/onboarding", title: "Setup wizard", sub: settings.onboarded ? "Re-check your levels and equipment" : "Not finished yet" },
   ];
@@ -44,6 +46,42 @@ export function WordsScreen() {
           </div>
         ))}
       </dl>
+    </Page>
+  );
+}
+
+export function CoachScreen() {
+  return (
+    <Page title="Coach's notes" back="/more">
+      <p className="-mt-1 mb-4 text-mute">What a coach would tell you before you start. Guidance only, not medical advice.</p>
+
+      <h2 className="num mb-2 text-xl font-600">A warm-up to follow</h2>
+      <div className="mb-6 space-y-3">
+        {WARMUP.map((part) => (
+          <section key={part.title} className="rounded-2xl bg-surface p-4">
+            <h3 className="font-600">{part.title}</h3>
+            <p className="mb-2 text-sm text-mute">{part.why}</p>
+            <ul className="space-y-2 text-sm">
+              {part.moves.map((m) => (
+                <li key={m.name}>
+                  <span className="font-600">{m.name}.</span> <span className="text-chalk/85">{m.how}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+
+      <div className="space-y-3">
+        {COACH_NOTES.map((note) => (
+          <section key={note.title} className="rounded-2xl bg-surface p-4">
+            <h3 className="mb-1.5 font-600">{note.title}</h3>
+            <ul className="list-disc space-y-1.5 pl-5 text-sm text-chalk/85">
+              {note.points.map((p) => <li key={p}>{p}</li>)}
+            </ul>
+          </section>
+        ))}
+      </div>
     </Page>
   );
 }
