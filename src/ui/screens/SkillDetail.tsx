@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { SKILL_PLAIN, STEP_PLAIN } from "../../data/plain";
 import { EQUIPMENT_LABELS } from "../../data/skills";
 import { evaluateGate } from "../../engine/gates";
+import { currentStep, neighboursOf } from "../../engine/ladder";
 import { levelUpStatus, plainTarget } from "../../engine/plain";
 import { isPassed } from "../../engine/progress";
 import type { Metric, Priority, Skill, Step } from "../../engine/types";
@@ -11,7 +12,7 @@ import { clearOverride, deleteEntry, setOverride, setSkillPriority, updateStep }
 import {
   Button, ConfirmSheet, cx, Field, fmtDate, fmtTarget, fmtValue, isHoldMetric, LinkButton, Page, Panel, Section, StatusChip, stripRefs,
 } from "../components/ui";
-import { mistakesFor } from "../../data/coach";
+import { mistakesFor, STARTING_EASIER } from "../../data/coach";
 import { FormViewer } from "../components/FormFigure";
 import { stepLabel, useApp } from "../data";
 import { href } from "../router";
@@ -91,7 +92,10 @@ export function SkillDetailScreen({ skillId, stepId }: { skillId?: string; stepI
         </a>
       )}
 
+      <LevelCard skill={skill} />
+
       <Section title="Ladder" aside={`${skill.steps.filter((s) => isPassed(data.progress[s.id]) && !s.optional).length}/${skill.steps.filter((s) => !s.optional).length} done`}>
+        <p className="-mt-1 mb-3 text-sm text-mute">Easiest at the top, hardest at the bottom. Tap a step to open it.</p>
         <ol className="relative">
           {[...skill.steps].sort((a, b) => a.order - b.order).map((step, i, arr) => (
             <Rung key={step.id} skill={skill} step={step} open={step.id === stepId} last={i === arr.length - 1} />
@@ -121,12 +125,124 @@ export function SkillDetailScreen({ skillId, stepId }: { skillId?: string; stepI
   );
 }
 
+/** One step as a tappable row, with how far along it is. */
+function StepLink({ step, from }: { step: Step; from: Skill }) {
+  const { progress, skillById } = useApp();
+  const p = progress[step.id];
+  const other = step.skillId !== from.id ? skillById.get(step.skillId) : undefined;
+  return (
+    <a href={href(`/skill/${step.skillId}/${step.id}`)} className="flex min-h-11 items-center justify-between gap-2 rounded-xl bg-bg/50 px-3 py-2 active:bg-bg">
+      <span className="min-w-0">
+        <span className="block font-600 leading-tight">{step.name}</span>
+        {other && <span className="block text-xs text-mute">in {other.name}</span>}
+      </span>
+      {p && <StatusChip status={p.status} skipped={p.skipped} />}
+    </a>
+  );
+}
+
+/** What to do if a step is too hard, and what it leads to. */
+function EasierHarder({ skill, step }: { skill: Skill; step: Step }) {
+  const { skills } = useApp();
+  const { easier, harder } = neighboursOf(step, skills);
+  return (
+    <div className="mb-4 space-y-3">
+      <div>
+        <p className="mb-1.5 text-sm font-600 text-steel">Easier: too hard for now?</p>
+        {step.regression && <p className="mb-2 text-sm">{step.regression}</p>}
+        {easier.length > 0 ? (
+          <>
+            <p className="mb-1.5 text-sm text-mute">{easier.length > 1 ? "Be able to do all of these first:" : "Be able to do this first:"}</p>
+            <ul className="space-y-1.5">
+              {easier.map((e) => (
+                <li key={e.id}>
+                  <StepLink step={e} from={skill} />
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p className="text-sm text-chalk/85">{STARTING_EASIER[step.id] ?? "This is where the ladder starts."}</p>
+        )}
+      </div>
+      <div>
+        <p className="mb-1.5 text-sm font-600 text-amber">Harder: what this leads to</p>
+        {harder.length > 0 ? (
+          <ul className="space-y-1.5">
+            {harder.map((h) => (
+              <li key={h.id}>
+                <StepLink step={h} from={skill} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-chalk/85">Nothing harder after this one. It's the top of the ladder.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Where you are on this skill, with the step below you and the step above you. */
+function LevelCard({ skill }: { skill: Skill }) {
+  const { progress, skills } = useApp();
+  const { step, finished } = currentStep(skill, progress);
+  const { easier, harder } = neighboursOf(step, skills);
+  const p = progress[step.id];
+  return (
+    <Section title="Where you are" aside={finished ? "All done" : undefined}>
+      <div className="rounded-2xl bg-surface p-3">
+        <p className="mb-1.5 text-sm font-600 text-steel">Easier</p>
+        {easier.length > 0 ? (
+          <ul className="mb-3 space-y-1.5">
+            {easier.map((e) => (
+              <li key={e.id}>
+                <StepLink step={e} from={skill} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mb-3 text-sm text-mute">Nothing easier here, this is the start of the ladder.</p>
+        )}
+        {step.regression && <p className="-mt-1 mb-3 text-sm"><span className="text-mute">If it is too hard: </span>{step.regression}</p>}
+
+        <a href={href(`/skill/${skill.id}/${step.id}`)} className="mb-3 block rounded-xl border-2 border-amber bg-raised p-3">
+          <span className="mb-0.5 flex items-start justify-between gap-2">
+            <span className="text-sm font-600 text-amber">{finished ? "The top step" : "You are here"}</span>
+            {p && <StatusChip status={p.status} skipped={p.skipped} />}
+          </span>
+          <span className="num block text-xl font-600 leading-tight">{step.name}</span>
+          <span className="mt-0.5 block text-sm text-mute">{STEP_PLAIN[step.id]?.look ?? step.criterion}</span>
+        </a>
+
+        <p className="mb-1.5 text-sm font-600 text-amber">Harder</p>
+        {harder.length > 0 ? (
+          <ul className="space-y-1.5">
+            {harder.map((h) => (
+              <li key={h.id}>
+                <StepLink step={h} from={skill} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-mute">Nothing harder than this. It's the top of the ladder.</p>
+        )}
+      </div>
+    </Section>
+  );
+}
+
 function Rung({ skill, step, open, last }: { skill: Skill; step: Step; open: boolean; last: boolean }) {
   const { progress } = useApp();
   const p = progress[step.id];
   const passed = isPassed(p);
+  const ref = useRef<HTMLLIElement>(null);
+  // Opening a step (from the ladder, a search result or an easier/harder link) brings it into view.
+  useEffect(() => {
+    if (open) ref.current?.scrollIntoView({ block: "start" });
+  }, [open]);
   return (
-    <li className="relative pl-8">
+    <li ref={ref} className="relative scroll-mt-20 pl-8">
       {/* the ladder rail */}
       <span aria-hidden="true" className={cx("absolute left-[11px] top-0 w-0.5", last ? "h-6" : "h-full", passed ? "bg-sage/60" : "bg-line")} />
       <span aria-hidden="true" className={cx("absolute left-[5px] top-[18px] h-3.5 w-3.5 rounded-full border-2", passed ? "border-sage bg-sage" : p?.status === "in_progress" ? "border-amber bg-bg" : "border-line bg-bg")} />
@@ -204,18 +320,7 @@ function StepPanel({ skill, step }: { skill: Skill; step: Step }) {
           </ul>
         </div>
       )}
-      {step.regression && <p className="mb-3 text-sm"><span className="text-mute">Too hard for now? Try: </span>{step.regression}</p>}
-      {step.requires.length > 0 && (
-        <p className="mb-3 text-sm text-mute">
-          Do these first:{" "}
-          {step.requires.map((r, i) => (
-            <span key={r}>
-              {i > 0 && ", "}
-              <span className={isPassed(progress[r]) ? "text-sage" : "text-chalk"}>{stepLabel(data, r)}{isPassed(progress[r]) ? " ✓" : ""}</span>
-            </span>
-          ))}
-        </p>
-      )}
+      <EasierHarder skill={skill} step={step} />
       <p className="mb-4 text-xs text-mute">Source: {step.src}</p>
 
       {chart.length > 1 && (

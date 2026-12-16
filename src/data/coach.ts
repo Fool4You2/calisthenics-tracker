@@ -241,3 +241,25 @@ export const COACH_NOTES: CoachNote[] = [
     ],
   },
 ];
+
+/**
+ * For the first step of a ladder (nothing easier in the app): what to do if even this is too hard.
+ * Keyed by step id. Everyday words, and gentle: stop if something hurts.
+ */
+export const STARTING_EASIER: Record<string, string> = {
+  HS1: "Build the three basics one at a time. Hold a plank for 30 seconds, lie on your back with your lower back pressed down and arms and legs lifted a little for 20 seconds, and do shoulder taps in a plank.",
+  PR1: "Lean your shoulders forward over your hands in a plank, then practise holding an upside-down V (hips high, hands and toes on the floor) for 20 seconds.",
+  PR2: "Crouch with your hands on the floor and rock your weight forward onto them while your toes stay down. Then rest your knees on your elbows for a few seconds at a time.",
+  HSU1: "Do ordinary push-ups until 10 in a row feel clean, then push-ups with your hips high in an upside-down V and your feet on the floor.",
+  PL1: "Hold a plank, then do push-ups on your knees. Lean your shoulders a little past your hands for a few seconds at a time, keeping your arms straight.",
+  FL1: "Hang from the bar with your feet on the floor or a bench taking some of your weight. Build up your plain hang time first, then practise pulling your shoulder blades down without bending your arms.",
+  BL1: "Hang from the bar with your knees bent and your feet near the floor. Go only as far back as feels comfortable, and stop if your shoulders hurt.",
+  MU1: "Build up pull-ups: jump up and lower yourself slowly, or use a stretchy band for help. For dips, start on a bench with your feet on the floor.",
+  CP1: "Sit with your hands on the floor beside your hips and push the floor away to lift your bottom, even if only a little. Lying leg raises for your stomach help too.",
+  AB1: "Squat with your hands on the floor and knees wide, then rock forward until your toes get light. Put a cushion in front of you in case you tip.",
+  AB4: "Keep your feet on the floor and lean forward over your hands, with your elbows tucked into your belly, only as far as feels steady.",
+  HFL1: "Start with a side plank on your knees, 15 to 20 seconds each side, then move to straight legs.",
+  OAP1: "Build up with negatives (jump up, then lower yourself slowly), body rows, and band-assisted pull-ups until strict pull-ups feel clean.",
+  OPU1: "Do ordinary push-ups first, then wide-hand push-ups, then push-ups with your hands on a raised surface such as a bench.",
+  PS1: "Hold onto a doorframe or post and squat down as far as you can. Sit down onto a bench and stand up, and stretch your ankles.",
+};
