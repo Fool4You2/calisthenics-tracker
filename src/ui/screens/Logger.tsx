@@ -6,7 +6,7 @@ import { computeProgress, isPassed, nextUp } from "../../engine/progress";
 import type { Entry, Joint, Metric, PainFlag, SetRecord, Side, Step } from "../../engine/types";
 import { deloadTarget } from "../../engine/warnings";
 import { markHabit, saveEntries } from "../actions";
-import { FormViewer, hasForm } from "../components/FormFigure";
+import { FORM_3D, FormViewer, hasForm } from "../components/FormFigure";
 import { HoldTimer, RestBar, unlockAudio, useWakeLock } from "../components/timers";
 import {
   Button, ConfirmSheet, cx, Field, fmtTarget, fmtValue, isHoldMetric, isSideMetric, LinkButton, Page, Panel, Section, Stepper, Toggle,
@@ -342,7 +342,7 @@ function ExerciseItem({
           {step && hasForm(step.id) && (
             <div className="mb-3">
               <button type="button" onClick={() => setShowForm((v) => !v)} aria-expanded={showForm} className="min-h-11 text-sm font-600 text-amber">
-                {showForm ? "Hide the drawing" : "Show me how it looks"}
+                {showForm ? (FORM_3D ? "Hide the 3D body" : "Hide the drawing") : "Show me how it looks"}
               </button>
               {showForm && <FormViewer stepId={step.id} label={step.name} compact />}
             </div>

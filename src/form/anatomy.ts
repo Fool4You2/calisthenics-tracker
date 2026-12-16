@@ -78,6 +78,17 @@ export interface RegionDef {
   ink?: "line" | "outline" | "slant";
   /** Moves with the shoulder blades: a blade itself, or the muscle between the two. */
   scap?: "blade" | "between";
+  /** For shapes with no `muscle`: drawn as a muscle (red, never lit up) or a tendon (pale). */
+  look?: "muscle" | "tendon";
+  /** Drawn after the lit-up muscles, like a tendon lying over them (the band down the outer thigh). */
+  over?: boolean;
+  /** Degrees the shape turns round the part from one end to the other: a strap that winds round. */
+  twist?: number;
+  /** Which way the fibres run. along: end to end; across: side to side. conv: how much they
+   * gather toward the far end (negative: the near end); slant: how much they lean. */
+  fibre?: { dir?: "along" | "across"; conv?: number; slant?: number };
+  /** Set on the mirrored copy made by `pair`, so fibres gather toward the same real end. */
+  flip?: boolean;
 }
 
 /** Slide a shoulder-blade shape round the ribs and up or down to match the pose. */
@@ -91,61 +102,84 @@ function withScap(r: RegionDef, a: Angles): RegionDef {
   return { ...r, t, phi: [r.phi[0] - sgn * out, r.phi[1] - sgn * out] };
 }
 
-const pair = (r: RegionDef): RegionDef[] => [r, { ...r, phi: [-r.phi[1], -r.phi[0]] }];
-const ABS_ROWS: [number, number][] = [[0.45, 0.57], [0.32, 0.43], [0.19, 0.3]];
+const pair = (r: RegionDef): RegionDef[] => [r, { ...r, phi: [-r.phi[1], -r.phi[0]], twist: r.twist && -r.twist, flip: !r.flip }];
+const tendon = (r: Omit<RegionDef, "look">): RegionDef => ({ ...r, look: "tendon" });
+const ABS_ROWS: [number, number][] = [[0.445, 0.575], [0.315, 0.435], [0.185, 0.305]];
 
 const REGIONS: RegionDef[] = [
-  // Torso, front.
-  ...pair({ muscle: "chest", kind: "torso", t: [0.66, 0.96], phi: [4, 80], round: 0.45, skew: 1.3 }),
-  ...ABS_ROWS.flatMap((t) => pair({ muscle: "core", kind: "torso", t, phi: [3, 36], round: 0.22, ink: "outline" })),
-  { muscle: "core", kind: "torso", t: [0.04, 0.17], phi: [-30, 30], round: 0.4, ink: "outline" },
-  ...pair({ muscle: "obliques", kind: "torso", t: [0.08, 0.5], phi: [42, 98], skew: 0.8 }),
-  ...[[0.57, 0.62], [0.64, 0.69], [0.71, 0.76]].flatMap((t) => pair({ muscle: "serratus", kind: "torso", t: t as [number, number], phi: [56, 86], round: 0.5, ink: "slant" })),
-  ...pair({ kind: "torso", t: [0.975, 0.975], phi: [10, 78], ink: "line" }), // collarbones
-  { kind: "torso", t: [0.27, 0.29], phi: [-4, 4], ink: "outline" }, // navel
+  // Torso, front. Drawn in order, so tendon sheets go first and show in the gaps between muscles.
+  tendon({ kind: "torso", t: [0.17, 0.6], phi: [-36, 36], round: 0.3 }), // sheath round the six-pack, with the white line down it
+  tendon({ kind: "torso", t: [0.62, 0.97], phi: [-4.5, 4.5], round: 0.45 }), // breastbone
+  ...pair({ muscle: "chest", kind: "torso", t: [0.64, 0.965], phi: [2, 84], round: 0.32, skew: 1.15, fibre: { dir: "across", conv: 0.75 } }),
+  ...ABS_ROWS.flatMap((t) => pair({ muscle: "core", kind: "torso", t, phi: [2.5, 35], round: 0.2 })),
+  { muscle: "core", kind: "torso", t: [0.04, 0.17], phi: [-30, 30], round: 0.4 },
+  ...pair({ muscle: "obliques", kind: "torso", t: [0.08, 0.5], phi: [40, 98], skew: 0.8, fibre: { slant: -0.35 } }),
+  ...[[0.57, 0.62], [0.64, 0.69], [0.71, 0.76]].flatMap((t) => pair({ muscle: "serratus", kind: "torso", t: t as [number, number], phi: [56, 86], round: 0.5, fibre: { dir: "across" } })),
+  ...pair(tendon({ kind: "torso", t: [0.955, 0.995], phi: [10, 80], round: 0.2 })), // collarbones
   // Torso, back.
   // The lats wrap round the side of the ribs: from the front they show as "wings" under the arms.
-  ...pair({ muscle: "lats", kind: "torso", t: [0.42, 0.92], phi: [72, 166], skew: 1.3 }),
-  { muscle: "traps", kind: "torso", t: [0.82, 1.04], phi: [128, 232], round: 0.5 }, // upper traps
-  { muscle: "traps", kind: "torso", t: [0.6, 0.86], phi: [160, 200], round: 0.4, scap: "between" }, // between the shoulder blades
+  ...pair({ muscle: "lats", kind: "torso", t: [0.42, 0.92], phi: [72, 166], skew: 1.3, fibre: { conv: 0.6, slant: 0.25 } }),
+  ...pair({ kind: "torso", t: [0.6, 0.9], phi: [118, 162], round: 0.5, scap: "blade", look: "muscle", fibre: { slant: 0.3 } }), // muscles on the shoulder blades
+  { muscle: "traps", kind: "torso", t: [0.82, 1.04], phi: [128, 232], round: 0.5, fibre: { dir: "across", conv: -0.5 } }, // upper traps
+  { muscle: "traps", kind: "torso", t: [0.6, 0.86], phi: [160, 200], round: 0.4, scap: "between", fibre: { dir: "across" } }, // between the shoulder blades
+  tendon({ kind: "torso", t: [0.72, 1.0], phi: [171, 189], round: 0.7, over: true }), // the diamond of tendon at the base of the neck
   ...pair({ muscle: "lowerBack", kind: "torso", t: [0.05, 0.42], phi: [150, 177], round: 0.4 }),
-  ...pair({ kind: "torso", t: [0.62, 0.9], phi: [120, 160], round: 0.5, scap: "blade" }), // shoulder blades: just the inner edge shows
-  { kind: "torso", t: [0.06, 0.96], phi: [180, 180], ink: "line" }, // spine
-  // Neck: traps running up the back of it.
+  // The buttocks hang from the pelvis, below the hips, over the top of the thighs.
+  ...pair({ muscle: "glutes", kind: "torso", t: [-0.32, 0.05], phi: [104, 179], round: 0.6, skew: 1.2, fibre: { slant: 0.45 } }),
+  tendon({ kind: "torso", t: [-0.02, 0.44], phi: [158, 202], round: 0.55 }), // the sheet of tendon over the low back
+  // Neck: traps running up the back of it, and the strap from behind the ear to the breastbone.
   // Upper traps slope from the neck to the shoulders, so they show from the front too.
   { muscle: "traps", kind: "neck", t: [-0.05, 0.6], phi: [78, 282], skew: 0.7 },
-  ...pair({ kind: "neck", t: [0.05, 0.9], phi: [40, 40], ink: "line" }),
+  ...pair({ kind: "neck", t: [-0.02, 0.98], phi: [4, 34], twist: 70, look: "muscle", round: 0.4 }),
   // Upper arm.
-  { muscle: "frontDelts", kind: "ua", t: [-0.1, 0.4], phi: [-40, 45], skew: 0.8 },
-  { muscle: "sideDelts", kind: "ua", t: [-0.12, 0.42], phi: [45, 125], skew: 0.8 },
-  { muscle: "rearDelts", kind: "ua", t: [-0.1, 0.38], phi: [125, 205], skew: 0.8 },
-  { muscle: "biceps", kind: "ua", t: [0.32, 0.92], phi: [-52, 42], skew: 1.15 },
+  { muscle: "frontDelts", kind: "ua", t: [-0.16, 0.38], phi: [-42, 47], round: 0.36, skew: 0.62, fibre: { conv: 0.85 } },
+  { muscle: "sideDelts", kind: "ua", t: [-0.18, 0.42], phi: [43, 127], round: 0.36, skew: 0.62, fibre: { conv: 0.85 } },
+  { muscle: "rearDelts", kind: "ua", t: [-0.16, 0.36], phi: [123, 207], round: 0.36, skew: 0.62, fibre: { conv: 0.85 } },
+  { kind: "ua", t: [0.38, 0.95], phi: [40, 112], look: "muscle", round: 0.5 }, // brachialis, between biceps and triceps
+  { muscle: "biceps", kind: "ua", t: [0.32, 0.92], phi: [-52, 42], skew: 1.15, fibre: { conv: 0.4 } },
   { muscle: "triceps", kind: "ua", t: [0.16, 0.72], phi: [108, 172] },
   { muscle: "triceps", kind: "ua", t: [0.22, 0.86], phi: [172, 245] },
+  tendon({ kind: "ua", t: [0.76, 1.02], phi: [158, 206], round: 0.3, over: true }), // triceps tendon to the elbow
   // Forearm.
-  { kind: "fa", t: [-0.08, 0.06], phi: [160, 200], ink: "outline" }, // elbow point
-  { muscle: "forearms", kind: "fa", t: [0.02, 0.7], phi: [-95, 25], skew: 0.7 },
-  { muscle: "forearms", kind: "fa", t: [-0.05, 0.55], phi: [25, 100], skew: 0.7 },
-  { muscle: "forearms", kind: "fa", t: [0.04, 0.65], phi: [100, 255], skew: 0.7 },
-  // Hand: knuckle and finger lines on both faces.
+  tendon({ kind: "fa", t: [-0.08, 0.08], phi: [150, 210], round: 0.5 }), // elbow point
+  { muscle: "forearms", kind: "fa", t: [0.02, 0.7], phi: [-95, 25], skew: 0.7, fibre: { conv: 0.5, slant: 0.15 } },
+  { muscle: "forearms", kind: "fa", t: [-0.05, 0.55], phi: [25, 100], skew: 0.7, fibre: { conv: 0.5 } },
+  { muscle: "forearms", kind: "fa", t: [0.04, 0.65], phi: [100, 255], skew: 0.7, fibre: { conv: 0.5, slant: -0.15 } },
+  ...[-40, 0, 160, 200].map((p) => tendon({ kind: "fa", t: [0.6, 1.03], phi: [p - 14, p + 14], round: 0.35, over: true })), // the wrist's tendons
+  // Hand: red with pale tendons on the back, and knuckle and finger lines on both faces.
+  { kind: "hand", t: [-0.05, 1.05], phi: [-180, 180], round: 0.15, look: "muscle" },
+  tendon({ kind: "hand", t: [0.04, 0.5], phi: [165, 195], round: 0.4 }),
   ...[-28, 0, 28, 152, 180, 208].map((p): RegionDef => ({ kind: "hand", t: [0.55, 0.98], phi: [p, p], ink: "line" })),
+  { kind: "palm", t: [-0.05, 1.05], phi: [-180, 180], round: 0.15, look: "muscle" },
+  { kind: "finger", t: [-0.05, 1.05], phi: [-180, 180], round: 0.15, look: "muscle" },
+  { kind: "thumb", t: [-0.05, 1.05], phi: [-180, 180], round: 0.2, look: "muscle" },
   // Thigh.
-  { muscle: "glutes", kind: "th", t: [-0.12, 0.08], phi: [55, 110], round: 0.5 },
-  { muscle: "glutes", kind: "th", t: [-0.1, 0.27], phi: [100, 265], round: 0.45 },
+  { muscle: "glutes", kind: "th", t: [-0.12, 0.08], phi: [55, 110], round: 0.5, fibre: { slant: 0.3 } },
+  { muscle: "glutes", kind: "th", t: [-0.1, 0.27], phi: [100, 265], round: 0.45, fibre: { slant: 0.4 } },
+  { kind: "th", t: [0.04, 0.62], phi: [-150, -82], look: "muscle", skew: 0.8, fibre: { conv: 0.5 } }, // inner thigh
   { muscle: "hipFlexors", kind: "th", t: [-0.04, 0.28], phi: [-55, 40], skew: 0.8 },
-  { muscle: "quads", kind: "th", t: [0.22, 0.88], phi: [-28, 30] },
-  { muscle: "quads", kind: "th", t: [0.16, 0.86], phi: [30, 112] },
-  { muscle: "quads", kind: "th", t: [0.56, 0.96], phi: [-82, -24], round: 0.45, skew: 1.6 },
-  { muscle: "hamstrings", kind: "th", t: [0.26, 0.9], phi: [112, 180] },
-  { muscle: "hamstrings", kind: "th", t: [0.3, 0.9], phi: [180, 248] },
+  { muscle: "quads", kind: "th", t: [0.22, 0.88], phi: [-28, 30], fibre: { conv: 0.6 } },
+  { muscle: "quads", kind: "th", t: [0.16, 0.86], phi: [30, 112], fibre: { conv: 0.5, slant: -0.15 } },
+  { muscle: "quads", kind: "th", t: [0.56, 0.96], phi: [-82, -24], round: 0.45, skew: 1.6, fibre: { conv: 0.5, slant: 0.2 } },
+  { muscle: "hamstrings", kind: "th", t: [0.26, 0.9], phi: [112, 180], fibre: { conv: 0.5 } },
+  { muscle: "hamstrings", kind: "th", t: [0.3, 0.9], phi: [180, 248], fibre: { conv: 0.5 } },
+  { kind: "th", t: [0.02, 0.95], phi: [22, 36], twist: -125, look: "muscle", round: 0.25 }, // the long strap across the thigh
+  tendon({ kind: "th", t: [0.1, 1.0], phi: [82, 100], round: 0.25, over: true }), // the band down the outer thigh
+  tendon({ kind: "th", t: [0.86, 1.04], phi: [-34, 34], round: 0.5, over: true }), // quad tendon above the kneecap
   // Lower leg.
-  { kind: "sh", t: [-0.12, 0.1], phi: [-38, 38], round: 0.5, ink: "outline" }, // kneecap
-  { kind: "sh", t: [0.12, 0.88], phi: [4, 4], ink: "line" }, // shin bone
+  tendon({ kind: "sh", t: [-0.12, 0.24], phi: [-38, 38], round: 0.5 }), // kneecap and its tendon
+  tendon({ kind: "sh", t: [0.12, 0.92], phi: [-12, 6], round: 0.3 }), // shin bone
+  { kind: "sh", t: [0.1, 0.78], phi: [8, 78], look: "muscle", skew: 0.8, fibre: { conv: 0.6 } }, // front of the shin
+  { kind: "sh", t: [0.12, 0.8], phi: [78, 112], look: "muscle", fibre: { conv: 0.6 } }, // outside of the shin
   { muscle: "calves", kind: "sh", t: [0.42, 0.76], phi: [92, 268], round: 0.7 },
-  { muscle: "calves", kind: "sh", t: [0.03, 0.5], phi: [95, 182], skew: 0.85 },
-  { muscle: "calves", kind: "sh", t: [0.02, 0.56], phi: [178, 265], skew: 0.85 },
-  { kind: "sh", t: [0.9, 0.98], phi: [72, 108], ink: "outline" }, // ankle bone
-  // Foot: toe lines on top.
+  { muscle: "calves", kind: "sh", t: [0.03, 0.5], phi: [95, 182], skew: 0.85, fibre: { conv: 0.5 } },
+  { muscle: "calves", kind: "sh", t: [0.02, 0.56], phi: [178, 265], skew: 0.85, fibre: { conv: 0.5 } },
+  tendon({ kind: "sh", t: [0.58, 1.02], phi: [160, 200], round: 0.3, over: true }), // heel cord
+  tendon({ kind: "sh", t: [0.8, 1.03], phi: [-60, 60], round: 0.3, over: true }), // tendons over the front of the ankle
+  tendon({ kind: "sh", t: [0.88, 0.99], phi: [72, 108], round: 0.6, over: true }), // ankle bone
+  // Foot: red sides, pale tendons on top, toe lines.
+  { kind: "foot", t: [-0.05, 1.05], phi: [-180, 180], round: 0.15, look: "muscle" },
+  tendon({ kind: "foot", t: [0.02, 0.85], phi: [-55, 55], round: 0.3 }),
   ...[-38, -14, 14, 38].map((p): RegionDef => ({ kind: "foot", t: [0.8, 0.99], phi: [p, p], ink: "line" })),
 ];
 
@@ -187,17 +221,23 @@ const GROUPS: { key: string; group: "torso" | "arm" | "leg"; parts: PartDef[]; j
   { key: "leg2", group: "leg", parts: leg("h2", "knee2", "ankle2", "toe2", "th2", "sh2", "foot2"), joints: ["h2", "knee2", "ankle2"] },
 ];
 
-/** Shorts: where they sit on the torso and thighs. */
-const SHORTS: Partial<Record<Kind, [number, number]>> = { torso: [-0.06, 0.13], th: [-0.14, 0.34] };
+/** Briefs: where they sit on the torso and thighs. */
+const SHORTS: Partial<Record<Kind, [number, number]>> = { torso: [-0.17, 0.03], th: [-0.14, 0.05] };
 
 export interface Region {
   /** Undefined for a landmark. */
   muscle?: Muscle;
+  /** How it is drawn: a muscle (red), a tendon (pale), or a line only (a crease). */
+  look: "muscle" | "tendon" | "line";
+  /** Drawn on top of the lit-up muscles. */
+  over: boolean;
   /** The closed shape (empty for a line). */
   d: string;
-  /** Fibre lines inside the shape, for when it is lit. */
+  /** Fibre lines inside the shape, one path. */
   lines: string[];
-  /** Ink strokes for when it is not lit: its shadow-side edge, or its outline. */
+  /** The fullest, best-lit part of the shape: where it bulges toward the light. */
+  belly?: string;
+  /** Ink strokes: creases, or the outline of a landmark. */
   ink: string[];
 }
 
@@ -268,6 +308,8 @@ interface Surf {
   facing: number;
   /** -1 in full shadow to 1 in full light. */
   lit: number;
+  /** The angle round the part this point is at. */
+  phi?: number;
 }
 type Tube = ReturnType<typeof tube>;
 
@@ -360,7 +402,8 @@ function extremes(tb: Tube, t: number, phi0: number, phi1: number, step: number,
   let hi: Surf | undefined;
   const steps = Math.max(2, Math.round((phi1 - phi0) / step));
   for (let k = 0; k <= steps; k++) {
-    const q = tb.surf(t, phi0 + ((phi1 - phi0) * k) / steps);
+    const phi = phi0 + ((phi1 - phi0) * k) / steps;
+    const q = { ...tb.surf(t, phi), phi };
     if (q.facing < 0.002 || !keep(q)) continue;
     if (!lo || q.off < lo.off) lo = q;
     if (!hi || q.off > hi.off) hi = q;
@@ -426,32 +469,40 @@ function inkLine(tb: Tube, r: RegionDef): string[] {
 }
 
 function regionPath(tb: Tube, r: RegionDef): Region | undefined {
+  const look: Region["look"] = r.ink === "line" ? "line" : r.muscle ? "muscle" : r.look ?? "line";
+  const over = !!r.over;
   if (r.ink === "line") {
     const ink = inkLine(tb, r);
-    return ink.length ? { muscle: r.muscle, d: "", lines: [], ink } : undefined;
+    return ink.length ? { muscle: r.muscle, look, over, d: "", lines: [], ink } : undefined;
   }
   const [t0, t1] = r.t;
+  const tw = r.twist ?? 0;
   const span: { u: number; lo: Surf; hi: Surf }[] = [];
   for (let i = 0; i <= N; i++) {
     const u = i / N;
-    const e = extremes(tb, t0 + (t1 - t0) * u, r.phi[0], r.phi[1], 6);
+    const e = extremes(tb, t0 + (t1 - t0) * u, r.phi[0] + tw * u, r.phi[1] + tw * u, 6);
     if (e && e.hi.off - e.lo.off > 0.5) span.push({ u, ...e });
   }
   if (span.length < 3) return undefined;
   const u0 = span[0].u;
   const u1 = span[span.length - 1].u;
-  const round = r.round ?? 0.6;
+  const round = r.round ?? 0.42;
   const skew = r.skew ?? 1;
   let litLo = 0;
   let litHi = 0;
+  let width = 0;
+  // Which screen edge is at the shape's second angle (phi[1]): fibres running across start at phi[0].
+  let hiAtEnd = 0;
   const shaped = span.map(({ u, lo, hi }) => {
     const k = Math.min(1, Math.max(0, (u - u0) / (u1 - u0 || 1)));
     const taper = Math.pow(Math.sin(Math.PI * Math.pow(k, skew)), round);
-    const h = Math.max(0.1, taper) * 0.94;
+    const h = Math.max(round < 0.3 ? 0.62 : 0.1, taper) * 0.94;
     const m = (lo.off + hi.off) / 2;
     const ma = (lo.along + hi.along) / 2;
     litLo += lo.lit;
     litHi += hi.lit;
+    width += Math.abs(hi.off - lo.off) * h;
+    hiAtEnd += (hi.phi ?? 0) - (lo.phi ?? 0);
     return {
       t: t0 + (t1 - t0) * u,
       lo: m + (lo.off - m) * h,
@@ -460,24 +511,77 @@ function regionPath(tb: Tube, r: RegionDef): Region | undefined {
       hiA: ma + (hi.along - ma) * h,
     };
   });
+  width /= shaped.length;
   const top = shaped.map((s) => tb.at(s.t, s.hi, s.hiA));
   const bottom = shaped.map((s) => tb.at(s.t, s.lo, s.loA));
   const d = pathOf([...top, ...[...bottom].reverse()]);
+  // A point inside the shape: `i` along it (may be fractional), `f` across it (0 = low edge, 1 = high).
+  const M = shaped.length - 1;
+  const inside = (i: number, f: number): Vec => {
+    const a = Math.max(0, Math.min(M, i));
+    const i0 = Math.min(M - 1, Math.floor(a));
+    const w = a - i0;
+    const A = shaped[i0];
+    const B = shaped[i0 + 1];
+    const mix = (x: number, y: number) => x + (y - x) * w;
+    const lo = mix(A.lo, B.lo);
+    const hi = mix(A.hi, B.hi);
+    const loA = mix(A.loA, B.loA);
+    const hiA = mix(A.hiA, B.hiA);
+    return tb.at(mix(A.t, B.t), lo + (hi - lo) * f, loA + (hiA - loA) * f);
+  };
   const lines: string[] = [];
-  const inner = shaped.slice(2, -2);
-  if (inner.length > 1 && r.ink !== "outline") {
-    for (const k of [0.2, 0.4, 0.6, 0.8]) lines.push(pathOf(inner.map((s) => tb.at(s.t, s.lo + (s.hi - s.lo) * k, s.loA + (s.hiA - s.loA) * k)), false));
+  if (look !== "line" && M >= 3) {
+    const fb = r.fibre ?? {};
+    const conv = (fb.conv ?? 0) * (r.flip && fb.dir === "across" ? -1 : 1);
+    const slant = fb.slant ?? 0;
+    const n = look === "tendon" ? 2 : Math.max(2, Math.min(8, Math.round(width / 1.5)));
+    const seg: Vec[][] = [];
+    for (let j = 1; j <= n; j++) {
+      const fj = j / (n + 1);
+      const pts: Vec[] = [];
+      if (fb.dir === "across") {
+        // Side to side, at one place along the shape, gathering toward one side.
+        const mid = M / 2;
+        const ij = 1 + ((M - 2) * j) / (n + 1);
+        for (let q = 0; q <= 8; q++) {
+          const sgo = q / 8;
+          const sReal = hiAtEnd >= 0 ? sgo : 1 - sgo; // 0 at phi[0], 1 at phi[1]
+          const g = conv >= 0 ? sReal : 1 - sReal;
+          const i = mid + (ij - mid) * (1 - Math.abs(conv) * g) + slant * (sReal - 0.5) * M;
+          pts.push(inside(i, 0.06 + 0.88 * sgo));
+        }
+      } else {
+        for (let i = 1; i < M; i++) {
+          const u = i / M;
+          const g = conv >= 0 ? u : 1 - u;
+          const f = Math.max(0.06, Math.min(0.94, 0.5 + (fj - 0.5) * (1 - Math.abs(conv) * g) + slant * (u - 0.5)));
+          pts.push(inside(i, f));
+        }
+      }
+      seg.push(pts);
+    }
+    lines.push(seg.map((pts) => pathOf(pts, false)).join(""));
   }
-  // Comic-style definition: one stroke down the shadow side, short of the ends.
-  const edge = (litLo < litHi ? bottom : top).slice(1, -1);
-  let ink = r.ink === "outline" ? [d] : edge.length > 1 ? [pathOf(edge, false)] : [];
-  if (r.ink === "slant") {
-    // A finger of muscle over a rib: one short stroke slanting down and forward along it.
-    const a = tb.surf(t1, r.phi[0] * 0.95 + r.phi[1] * 0.05);
-    const b = tb.surf(t0, r.phi[1] * 0.9 + r.phi[0] * 0.1);
-    ink = a.facing > 0 && b.facing > 0 ? [pathOf([tb.at(t1, a.off, a.along), tb.at(t0, b.off, b.along)], false)] : [];
+  // The bulge: a smaller shape in the middle, pushed toward the lit edge.
+  let belly: string | undefined;
+  if (look !== "line" && M >= 4) {
+    const toward = litHi >= litLo ? 1 : -1;
+    const c = 0.5 + 0.13 * toward;
+    const half = 0.24;
+    const a = Math.round(M * 0.18);
+    const b = Math.round(M * 0.82);
+    const up: Vec[] = [];
+    const down: Vec[] = [];
+    for (let i = a; i <= b; i++) {
+      const k = Math.sin((Math.PI * (i - a)) / Math.max(1, b - a)) ** 0.7;
+      up.push(inside(i, c + half * k));
+      down.push(inside(i, c - half * k));
+    }
+    belly = pathOf([...up, ...down.reverse()]);
   }
-  return { muscle: r.muscle, d, lines, ink };
+  const ink = r.ink === "outline" ? [d] : [];
+  return { muscle: r.muscle, look, over, d, lines, belly, ink };
 }
 
 /** The body's outline and muscle shapes, grouped and sorted back to front for drawing. */

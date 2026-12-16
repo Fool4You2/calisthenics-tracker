@@ -1,7 +1,7 @@
-// Every move, drawn: tap one for the full view with muscles and cues.
+// Every move, shown on the 3D body or drawn: tap one for the full view with muscles and cues.
 import { useState } from "react";
 import { SKILL_PLAIN, STEP_PLAIN } from "../../data/plain";
-import { FormFigure } from "../components/FormFigure";
+import { FORM_3D, FormFigure } from "../components/FormFigure";
 import { cx, Page } from "../components/ui";
 import { useApp } from "../data";
 import { href } from "../router";
@@ -12,7 +12,11 @@ export function FormGuideScreen() {
   const ordered = [...skills.filter((s) => s.active), ...skills.filter((s) => !s.active)];
   return (
     <Page title="Form guide" back="/more">
-      <p className="-mt-1 mb-4 text-mute">Every move, drawn. The glowing parts are the muscles it works. Tap a move for slow motion and tips.</p>
+      <p className="-mt-1 mb-4 text-mute">
+        {FORM_3D
+          ? "Every move, shown on a 3D body. The glowing parts are the muscles it works. Tap a move for slow motion, tips and to turn the body round."
+          : "Every move, drawn. The glowing parts are the muscles it works. Tap a move for slow motion and tips."}
+      </p>
       <div className="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" role="tablist" aria-label="Skills">
         {ordered.map((s) => (
           <button

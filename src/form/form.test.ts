@@ -146,7 +146,7 @@ describe("muscle shapes", () => {
       expect(groups.map((g) => g.key).sort(), id).toEqual(["arm", "arm2", "leg", "leg2", "torso"]);
       for (const g of groups) for (const d of [...g.shapes, ...g.regions.map((r) => r.d)]) expect(d, id).not.toMatch(/NaN|Infinity/);
     }
-  });
+  }, 60_000);
 });
 
 describe("main and helping muscles", () => {

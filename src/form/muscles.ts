@@ -1,4 +1,4 @@
-// Muscles a move works, named in plain words. Their shapes on the figure live in anatomy.ts.
+// Muscles a move works, named in plain words. Where they are: anatomy.ts for the drawings, form3d/zones.ts for the 3D body.
 // Each move lists its main muscles (doing most of the work) and helping ones (holding things
 // steady or chipping in), so the drawing can show the difference.
 
