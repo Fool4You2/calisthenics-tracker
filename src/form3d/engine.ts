@@ -389,19 +389,25 @@ function buildProps(props: Prop[]): PropSet {
         break;
       }
       case "parallettes": {
+        // Two low bars, one under each hand, running front to back; each stands on a splayed foot at both ends.
         for (const z of [-HAND_Z, HAND_Z]) {
           const g = new THREE.Group();
-          const top = rod(GEAR.parR, 30, metal);
-          top.rotation.x = Math.PI / 2;
+          const top = rod(GEAR.parR, 34, metal);
+          top.rotation.z = Math.PI / 2;
           top.position.set(0, GEAR.parTop, 0);
           g.add(top);
-          for (const dz of [-13, 13])
-            for (const dx of [-1, 1]) {
-              const leg = rod(1.4, Math.hypot(GEAR.parTop, 9), prop, 10);
-              leg.position.set(dx * 4.5, GEAR.parTop / 2, dz);
-              leg.rotation.z = Math.atan2(9, GEAR.parTop) * -dx;
+          for (const dx of [-14, 14]) {
+            for (const dz of [-1, 1]) {
+              const leg = rod(1.3, Math.hypot(GEAR.parTop, 7), prop, 10);
+              leg.position.set(dx, GEAR.parTop / 2, dz * 3.5);
+              leg.rotation.x = -Math.atan2(7, GEAR.parTop) * dz;
               g.add(leg);
             }
+            const foot = rod(1.2, 16, prop, 8);
+            foot.rotation.x = Math.PI / 2;
+            foot.position.set(dx, 1.2, 0);
+            g.add(foot);
+          }
           g.position.set(p.x, 0, z);
           add(g);
         }
@@ -470,17 +476,20 @@ function buildProps(props: Prop[]): PropSet {
         break;
       }
       case "weight": {
-        const plate = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 3, 28), std(0x2b2f36, { roughness: 0.5, metalness: 0.4 }));
+        const plate = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 3, 32), std(0x6b737e, { roughness: 0.45, metalness: 0.5 }));
         plate.rotation.x = Math.PI / 2;
         const chain = rod(0.6, 1, metal, 6);
         add(plate);
         add(chain);
         updates.push((b) => {
-          const hip = toWorld(b.hip, 0);
-          const at = hip.clone().add(new THREE.Vector3(0, -38, 0));
+          // On a belt round the hips, hanging in front of the thighs where you can see it.
+          const r = ((b.angles.torso + 90) * Math.PI) / 180;
+          const front = new THREE.Vector3(Math.sin(r), Math.cos(r), 0);
+          const hip = toWorld(b.hip, 0).addScaledVector(front, 9);
+          const at = hip.clone().addScaledVector(front, 8).add(new THREE.Vector3(0, -30, 0));
           plate.position.copy(at);
           chain.position.copy(hip).add(at).multiplyScalar(0.5);
-          chain.scale.set(1, hip.distanceTo(at) - 9, 1);
+          chain.scale.set(1, hip.distanceTo(at) - 11, 1);
         });
         break;
       }

@@ -235,6 +235,11 @@ export interface Grip {
   neutral?: boolean;
   /** How far the fingers bend, in degrees. */
   curl?: number;
+  /**
+   * Pushing down on top of it (parallettes): the palm rests on the bar, the thumb points along
+   * it, and the fingers reach outward over it and curl down the outside.
+   */
+  push?: boolean;
 }
 
 export interface PoseOpts {
@@ -327,10 +332,38 @@ export function poseRig(b: Body, opts: PoseOpts, out = new Float32Array(BONES.le
       // Hand direction; from the front, a hand bent at the wrist turns toward the camera.
       let handDir = handDir0.lengthSq() < 1e-6 ? foreAxis.clone() : handDir0.clone();
       handDir.normalize();
-      if (wide) {
+      const s = side === 0 ? -1 : 1;
+      let thumbWant: Vector3 | undefined;
+      if (grip?.push) {
+        // Fingers out over the bar and a little down; palm on top of it; thumb along it.
+        handDir = out3.clone().multiplyScalar(0.92).add(new Vector3(0, -0.4, 0)).normalize();
+        const palmDown = new Vector3(0, -1, 0).addScaledVector(handDir, handDir.y).normalize();
+        thumbWant = palmDown.clone().cross(handDir).multiplyScalar(s).normalize();
+      } else if (hold === "flat" && !wide) {
+        // A hand flat on the floor turns its fingers out a little, as real hands do.
+        handDir.addScaledVector(out3, 0.24).normalize();
+      } else if (wide) {
         const fu = foreAxis.clone().normalize();
-        const bend = Math.sqrt(Math.max(0, 1 - handDir.dot(fu) ** 2));
-        handDir = fu.multiplyScalar(Math.max(0, handDir.dot(fu))).addScaledVector(fwd, bend).normalize();
+        const along = handDir.dot(fu);
+        const bend = Math.sqrt(Math.max(0, 1 - along ** 2));
+        // Upside down on the floor (a handstand from the front), the fingers point behind the
+        // body and turn out a little. Any other bent hand turns toward the camera.
+        const overhead = wrist.clone().sub(gh).normalize().dot(upDir) > 0.3;
+        if (hold === "flat" && overhead) {
+          const outward = handDir.clone().addScaledVector(fu, -along);
+          if (outward.lengthSq() > 1e-6) outward.normalize();
+          handDir = fu.multiplyScalar(Math.max(0, along)).addScaledVector(fwd, -0.9 * bend).addScaledVector(outward, 0.42 * bend).normalize();
+        } else {
+          handDir = fu.multiplyScalar(Math.max(0, along)).addScaledVector(fwd, bend).normalize();
+        }
+      }
+      if (hold === "flat") {
+        // Flat on the floor means flat: fingers level, palm straight down.
+        const level = handDir.clone().setY(0);
+        if (level.lengthSq() > 0.05) {
+          handDir = level.normalize();
+          thumbWant = new Vector3(0, -1, 0).cross(handDir).multiplyScalar(s).normalize();
+        }
       }
       // Thumb: with no twist it points where the forearm carries it; holding on, it turns inward.
       const foreBase = basis(new Matrix4(), foreAxis, foreRef).multiply(basis(new Matrix4(), foreRest, restPlane).transpose());
@@ -338,14 +371,14 @@ export function poseRig(b: Body, opts: PoseOpts, out = new Float32Array(BONES.le
       const fa = foreAxis.clone().normalize();
       const proj = (v: Vector3) => v.clone().addScaledVector(fa, -v.dot(fa)).normalize();
       const t0 = proj(thumbFree);
-      const t1 = proj(out3.clone().negate());
+      const t1 = proj(thumbWant ?? out3.clone().negate());
       let twist = Math.atan2(new Vector3().crossVectors(t0, t1).dot(fa), t0.dot(t1));
       if (!Number.isFinite(twist)) twist = 0;
       twist *= grip?.neutral ? 0 : hold === "free" ? 0.35 : 1;
-      const thumb = thumbFree.clone().applyAxisAngle(fa, twist);
+      const thumb = thumbWant ?? thumbFree.clone().applyAxisAngle(fa, twist);
       const handM = boneMatrix(new Matrix4(), restW, restT.clone().sub(restW), restFwd, wrist, handDir, thumb, S * HAND_K, S * HAND_K);
       const thumbN = thumb.clone().addScaledVector(handDir, -thumb.dot(handDir)).normalize();
-      const palm = new Vector3().crossVectors(handDir, thumbN).multiplyScalar(side === 0 ? -1 : 1);
+      const palm = new Vector3().crossVectors(handDir, thumbN).multiplyScalar(s);
       return { elbow, foreAxis, foreRef, foreRest, fa, twist, handM, handDir, thumbN, palm };
     };
     let r = arm(wrist0);

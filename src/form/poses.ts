@@ -46,7 +46,10 @@ export interface FormAnim {
 }
 
 // ---------- shared numbers ----------
-const W = -4.5; // wrist height with the hand flat on the floor
+// Heights that rest the 3D body's hands and feet on the floor rather than sinking into it.
+const W = -6.2; // wrist height with the hand flat on the floor
+const ANKLE = -8.8; // ankle height with the foot flat on the floor
+const TOES = -13.6; // ankle height up on the toes, foot sloping down to the floor
 const PAR: Vec = [0, -20]; // wrist on parallettes at x = 0
 const BAR_Y = -200;
 const GRIP: Vec = [0, BAR_Y + 5]; // wrist hanging from the bar
@@ -61,8 +64,11 @@ const SHRUG = { up: 1 };
 const hs = (o: Partial<Pose> = {}): Pose => ({ anchor: "wrist", at: [0, W], torso: 180, head: 180, arm: [180, 180], hand: 90, leg: [0, 0], bend: -3, scap: SHRUG, ...o });
 /** Handstand placed by the shoulder, arms reaching to the floor (for push-ups and lowering). Elbows point toward the belly. */
 const hsAt = (shoulder: Vec, o: Partial<Pose> = {}): Pose => ({ anchor: "shoulder", at: shoulder, torso: 180, head: 180, arm: [180, 180], armTo: [0, W], hand: 90, elbows: "front", leg: [0, 0], scap: SHRUG, ...o });
-/** Planche family: hands on the floor, chest facing down, head to the right. */
-const pl = (o: Partial<Pose> = {}): Pose => ({ anchor: "wrist", at: [0, W], torso: 90, head: 100, arm: [210, 210], hand: 270, leg: [270, 270], bend: -6, scap: { pro: 1, up: -0.3 }, ...o });
+/** Planche family: hands on parallettes, chest facing down, head to the right. */
+const pl = (o: Partial<Pose> = {}): Pose => ({ anchor: "wrist", at: PAR, torso: 90, head: 100, arm: [210, 210], hand: 90, leg: [270, 270], bend: -6, scap: { pro: 1, up: -0.3 }, ...o });
+const PARS: Prop = { kind: "parallettes", x: 0 };
+/** Leaning forward on parallettes, up on the toes: the planche lean, and the top of a pseudo planche push-up. */
+const LEAN: Pose = { anchor: "shoulder", at: [18, -74.1], torso: 64.6, head: 72, arm: [180, 180], armTo: PAR, hand: 90, leg: [270, 270], legTo: [-104, -17.6], foot: 205, scap: { pro: 1, up: -0.3 } };
 /** Hanging from the bar. */
 const hang = (o: Partial<Pose> = {}): Pose => ({ anchor: "shoulder", at: [0, BAR_Y + 5 + 57], torso: 0, head: 0, arm: [0, 0], armTo: GRIP, hand: 10, leg: [182, 182], foot: 185, scap: { up: 0.7 }, ...o });
 /** Front lever family: under the bar, face up, head to the left. */
@@ -72,11 +78,11 @@ const bl = (o: Partial<Pose> = {}): Pose => ({ anchor: "wrist", at: GRIP, torso:
 /** Sitting up on parallettes. */
 const sit = (o: Partial<Pose> = {}): Pose => ({ anchor: "wrist", at: PAR, torso: 3, head: 12, arm: [180, 180], hand: 90, leg: [90, 90], bend: -14, scap: { pro: 0.4, up: -1 }, ...o });
 /** Standing, ankle at x = 0. */
-const stand = (o: Partial<Pose> = {}): Pose => ({ anchor: "ankle", at: [0, -6], torso: 0, head: 0, arm: [180, 180], leg: [180, 180], foot: 90, ...o });
+const stand = (o: Partial<Pose> = {}): Pose => ({ anchor: "ankle", at: [0, ANKLE], torso: 0, head: 0, arm: [180, 180], leg: [180, 180], foot: 90, ...o });
 
 const hold = (p: Pose, seconds = 2.5): Frame[] => [{ p, hold: seconds }];
 /** Hips-high pike: hands on the floor, shoulders leaning past the fingers, feet close in on tiptoe. The start of every press. */
-const PIKE: Pose = { anchor: "wrist", at: [0, W], torso: 128, head: 150, arm: [210, 210], hand: 90, leg: [180, 180], legTo: [-26, -10], foot: 210, bend: -10, scap: { pro: 0.7, up: 0.6 } };
+const PIKE: Pose = { anchor: "wrist", at: [0, W], torso: 128, head: 150, arm: [210, 210], hand: 90, leg: [180, 180], legTo: [-26, -17], foot: 210, bend: -10, scap: { pro: 0.7, up: 0.6 } };
 /** Crouch with knees on the elbows (crow, frogger). Head to the right. */
 const CROW_DOWN: Pose = { anchor: "wrist", at: [0, W], torso: 120, head: 105, arm: [200, 160], hand: 90, leg: [140, 190], foot: 120, bend: -16, scap: { pro: 1 } };
 const CROW_UP: Pose = { ...CROW_DOWN, torso: 124, head: 108, arm: [202, 162], leg: [140, 285], foot: 300 };
@@ -87,10 +93,15 @@ const pullUp = (top: Partial<Pose> = {}): Frame[] => [
   { p: hang(), hold: 0.6 },
   { p: hang({ at: [-6, BAR_Y + 12], torso: 352, head: 0, leg: [192, 192], foot: 195, scap: { pro: -0.6, up: -0.9 }, ...top }), move: 1.1, hold: 0.5 },
 ];
-const hspu = (bottomShoulderY: number, props: Prop[], o: Partial<Pose> = {}, slow = 1.3): Drawn => ({
+/** The 3D head comes this far below the shoulder joint when upside down: the bottom of a push-up from the head just touching. */
+const HEAD_DROP = 35.2;
+/** Wall handstand push-ups: back to the wall, heels resting on it, head coming down toward the fingertips. */
+const HS_WALL = 37;
+const hspu = (floorY: number, props: Prop[], o: Partial<Pose> = {}, slow = 1.3, hands: Vec = [0, W]): Drawn => ({
   frames: [
-    { p: hsAt([0, W - 57], { torso: 184, leg: [6, 6], foot: 6, ...o }), hold: 0.6 },
-    { p: hsAt([6, bottomShoulderY], { torso: 182, head: 172, leg: [2, 2], foot: 2, scap: { up: 0.3 }, ...o }), move: slow, hold: 0.3 },
+    { p: hsAt([0, hands[1] - 57], { armTo: hands, torso: 192, leg: [15.5, 15.5], foot: 17, ...o }), hold: 0.6 },
+    // The heels slide down the wall; the head comes down just in front of it.
+    { p: hsAt([23, floorY - HEAD_DROP], { armTo: hands, torso: 181, head: 176, leg: [6.3, 6.3], foot: 8, scap: { up: 0.3 }, ...o }), move: slow, hold: 0.3 },
   ],
   props,
 });
@@ -105,7 +116,7 @@ const blLower = (lever: Pose): Frame[] => [
 ];
 const lsitLift = (top: Pose, feetX = 70): Frame[] => [
   // Sitting with heels down and shoulders relaxed; pushing the shoulders down lifts the body.
-  { p: { ...top, legTo: [feetX, -6], leg2To: [feetX, -6], foot: 90, foot2: 90, bend: -4, scap: { up: 0.5 } }, hold: 0.5 },
+  { p: { ...top, legTo: [feetX, ANKLE], leg2To: [feetX, ANKLE], foot: 90, foot2: 90, bend: -4, scap: { up: 0.5 } }, hold: 0.5 },
   { p: top, move: 0.9, hold: 2.4 },
 ];
 
@@ -119,10 +130,10 @@ const oneArm = (o: Partial<Pose> = {}): Pose => hsFront([0, W - 56], { torso: 17
 
 // Push-up family (side view, head right)
 const pushTop: Vec = [0, -60.5];
-const pushBottom: Vec = [8, -25];
+const pushBottom: Vec = [8, -31];
 const push = (shoulder: Vec, torso: number, o: Partial<Pose> = {}): Pose => ({
   anchor: "shoulder", at: shoulder, torso, head: torso + 5, arm: [180, 180], armTo: [0, W], hand: 90,
-  leg: [270, 270], legTo: [-126, -9], foot: 150, scap: { pro: 0.4 }, ...o,
+  leg: [270, 270], legTo: [-126, TOES], foot: 135, scap: { pro: 0.4 }, ...o,
 });
 
 /** A move as drawn; its muscles come from muscles.ts. */
@@ -132,7 +143,7 @@ export const DRAWN: Record<string, Drawn> = {
   // ---------------- Handstand ----------------
   HS1: {
     frames: hold({ anchor: "wrist", at: [0, W], torso: 100, head: 110, arm: [180, 180], hand: 90, leg: [280, 280], foot: 0 }),
-    props: [FLOOR, { kind: "wall", x: -142, room: "right" }],
+    props: [FLOOR, { kind: "wall", x: -135.5, room: "right" }],
   },
   HS2: {
     frames: hold(hs({ torso: 176, arm: [176, 176], leg: [356, 356], foot: 356 })),
@@ -193,9 +204,9 @@ export const DRAWN: Record<string, Drawn> = {
   },
   PR4: {
     frames: [
-      { p: { anchor: "wrist", at: [0, W], torso: 140, head: 155, arm: [190, 190], hand: 90, leg: [180, 180], legTo: [-45, -16], foot: 200 }, hold: 0.5 },
+      { p: { anchor: "wrist", at: [0, W], torso: 140, head: 155, arm: [190, 190], hand: 90, leg: [180, 180], legTo: [-42, -17], foot: 200 }, hold: 0.5 },
       { p: hs({ torso: 184, leg: [6, 6], foot: 6 }), move: 1.4, hold: 0.8 },
-      { p: { anchor: "wrist", at: [0, W], torso: 140, head: 155, arm: [190, 190], hand: 90, leg: [180, 180], legTo: [-45, -16], foot: 200 }, move: 2.6, hold: 0.4 },
+      { p: { anchor: "wrist", at: [0, W], torso: 140, head: 155, arm: [190, 190], hand: 90, leg: [180, 180], legTo: [-42, -17], foot: 200 }, move: 2.6, hold: 0.4 },
     ],
     props: [FLOOR, { kind: "wall", x: 22, room: "left" }],
   },
@@ -233,35 +244,34 @@ export const DRAWN: Record<string, Drawn> = {
   // ---------------- Handstand push-up ----------------
   HSU1: {
     frames: [
-      { p: { anchor: "shoulder", at: [-4, -61], torso: 160, head: 165, arm: [180, 180], armTo: [0, W], hand: 90, elbows: "front", leg: [270, 270], legTo: [-86, -52], foot: 250 }, hold: 0.5 },
-      { p: { anchor: "shoulder", at: [10, -28], torso: 165, head: 172, arm: [180, 180], armTo: [0, W], hand: 90, elbows: "front", leg: [270, 270], legTo: [-86, -52], foot: 250 }, move: 1.2, hold: 0.3 },
+      { p: { anchor: "shoulder", at: [-4, -61], torso: 160, head: 165, arm: [180, 180], armTo: [0, W], hand: 90, elbows: "front", leg: [270, 270], legTo: [-80, -52], foot: 250 }, hold: 0.5 },
+      { p: { anchor: "shoulder", at: [16, -34.5], torso: 160, head: 170, arm: [180, 180], armTo: [0, W], hand: 90, elbows: "front", leg: [270, 270], legTo: [-80, -52], foot: 250 }, move: 1.2, hold: 0.3 },
     ],
     props: [FLOOR, { kind: "box", x: -112, w: 52, h: 46 }],
   },
   HSU2: {
-    frames: hold(hs({ torso: 184, leg: [6, 6], foot: 6 }), 3),
-    props: [FLOOR, { kind: "wall", x: 16, room: "left" }],
+    frames: hold(hsAt([0, W - 57], { torso: 192, leg: [15.5, 15.5], foot: 17 }), 3),
+    props: [FLOOR, { kind: "wall", x: HS_WALL, room: "left" }],
   },
-  HSU3: {
-    ...hspu(-38, [FLOOR, { kind: "wall", x: 20, room: "left" }, { kind: "mats", x: -4, w: 22, n: 2 }], {}, 3.5),
-  },
-  HSU4: hspu(-48, [FLOOR, { kind: "wall", x: 20, room: "left" }, { kind: "mats", x: -4, w: 22, n: 4 }]),
-  HSU5: hspu(-28, [FLOOR, { kind: "wall", x: 20, room: "left" }]),
-  HSU6: {
-    frames: [
-      { p: hsAt([0, -19 - 57], { armTo: PAR, torso: 184, leg: [6, 6], foot: 6 }), hold: 0.6 },
-      { p: hsAt([6, -28], { armTo: PAR, torso: 182, head: 172, leg: [2, 2], foot: 2 }), move: 1.6, hold: 0.3 },
-    ],
-    props: [FLOOR, { kind: "wall", x: 20, room: "left" }, { kind: "parallettes", x: 0 }],
-  },
+  HSU3: hspu(-10, [FLOOR, { kind: "wall", x: HS_WALL, room: "left" }, { kind: "mats", x: 6, w: 30, n: 2 }], {}, 3.5),
+  HSU4: hspu(-20, [FLOOR, { kind: "wall", x: HS_WALL, room: "left" }, { kind: "mats", x: 6, w: 30, n: 4 }]),
+  HSU5: hspu(0, [FLOOR, { kind: "wall", x: HS_WALL, room: "left" }]),
+  // Hands up on parallettes, so the head goes down past them to the floor.
+  HSU6: hspu(0, [FLOOR, { kind: "wall", x: HS_WALL, room: "left" }, PARS], {}, 1.6, PAR),
   HSU7: {
     frames: [
       { p: hsAt([0, W - 57]), hold: 0.8 },
-      { p: hsAt([14, -28], { torso: 182, head: 172 }), move: 2.6, hold: 0.8 },
+      { p: hsAt([21, -HEAD_DROP], { torso: 184, head: 176 }), move: 2.6, hold: 0.8 },
     ],
     props: [FLOOR],
   },
-  HSU8: hspu(-28, [FLOOR], { leg: [0, 0], foot: 0 }),
+  HSU8: {
+    frames: [
+      { p: hsAt([0, W - 57]), hold: 0.6 },
+      { p: hsAt([21, -HEAD_DROP], { torso: 184, head: 176, scap: { up: 0.3 } }), move: 1.3, hold: 0.3 },
+    ],
+    props: [FLOOR],
+  },
 
   // ---------------- One-arm handstand (front view) ----------------
   OA1: { frames: hold(hsFront([0, W - 57])), props: [FLOOR, { kind: "wallBehind", x1: -70, x2: 70, top: -230 }], view: "front" },
@@ -281,11 +291,11 @@ export const DRAWN: Record<string, Drawn> = {
     ],
     props: [FLOOR], view: "front",
   },
-  OA4: { frames: [{ p: hsFront([0, W - 57]), hold: 0.4 }, { p: oneArm({ arm2To: [36, -13], hand2: 180 }), move: 1.2, hold: 2 }], props: [FLOOR], view: "front" },
-  OA5: { frames: [{ p: hsFront([0, W - 57]), hold: 0.4 }, { p: oneArm({ arm2To: [37, -13.5], hand2: 180 }), move: 1.2, hold: 2 }], props: [FLOOR], view: "front" },
-  OA6: { frames: [{ p: hsFront([0, W - 57]), hold: 0.4 }, { p: oneArm({ arm2To: [38, -14], hand2: 180 }), move: 1.2, hold: 2 }], props: [FLOOR], view: "front" },
-  OA7: { frames: [{ p: hsFront([0, W - 57]), hold: 0.4 }, { p: oneArm({ arm2To: [39, -14.5], hand2: 180 }), move: 1.2, hold: 2 }], props: [FLOOR], view: "front" },
-  OA8: { frames: [{ p: oneArm({ arm2To: [39, -14.5], hand2: 180 }), hold: 0.6 }, { p: oneArm({ arm2To: [40, -24], hand2: 180 }), move: 0.8, hold: 1.5 }], props: [FLOOR], view: "front" },
+  OA4: { frames: [{ p: hsFront([0, W - 57]), hold: 0.4 }, { p: oneArm({ arm2To: [36, -15.5], hand2: 180 }), move: 1.2, hold: 2 }], props: [FLOOR], view: "front" },
+  OA5: { frames: [{ p: hsFront([0, W - 57]), hold: 0.4 }, { p: oneArm({ arm2To: [37, -16], hand2: 180 }), move: 1.2, hold: 2 }], props: [FLOOR], view: "front" },
+  OA6: { frames: [{ p: hsFront([0, W - 57]), hold: 0.4 }, { p: oneArm({ arm2To: [38, -16.5], hand2: 180 }), move: 1.2, hold: 2 }], props: [FLOOR], view: "front" },
+  OA7: { frames: [{ p: hsFront([0, W - 57]), hold: 0.4 }, { p: oneArm({ arm2To: [39, -17], hand2: 180 }), move: 1.2, hold: 2 }], props: [FLOOR], view: "front" },
+  OA8: { frames: [{ p: oneArm({ arm2To: [39, -17], hand2: 180 }), hold: 0.6 }, { p: oneArm({ arm2To: [40, -24], hand2: 180 }), move: 0.8, hold: 1.5 }], props: [FLOOR], view: "front" },
   OA9: { frames: [{ p: oneArm({ arm2To: [40, -24], hand2: 180 }), hold: 0.6 }, { p: oneArm({ arm2: [100, 100], arm2To: undefined, hand2: 100 }), move: 1.2, hold: 1.6 }], props: [FLOOR], view: "front" },
   OA10: { frames: hold(oneArm({ arm2: [110, 110], arm2To: undefined, hand2: 110, leg: [318, 318], leg2: [42, 42] }), 3), props: [FLOOR], view: "front" },
   OA11: {
@@ -301,29 +311,30 @@ export const DRAWN: Record<string, Drawn> = {
   // ---------------- Planche ----------------
   PL1: {
     frames: [
-      { p: push([0, -61.5], 67, { hand: 270, legTo: [-124, -10], foot: 160 }), hold: 0.4 },
-      { p: push([18, -57], 72, { hand: 270, legTo: [-112, -15], foot: 200 }), move: 1.2, hold: 2 },
+      { p: { ...LEAN, at: [0, -76.5], torso: 61.3, head: 68, legTo: [-116, TOES], foot: 140, scap: { pro: 0.4 } }, hold: 0.4 },
+      { p: LEAN, move: 1.2, hold: 2 },
     ],
-    props: [FLOOR],
+    props: [FLOOR, PARS],
   },
   PL2: {
     frames: [
-      { p: push([18, -57], 72, { hand: 270, legTo: [-112, -15], foot: 200 }), hold: 0.4 },
-      { p: push([24, -26], 85, { hand: 270, legTo: [-112, -15], foot: 200 }), move: 1.3, hold: 0.3 },
+      { p: LEAN, hold: 0.4 },
+      { p: { ...LEAN, at: [26, -36], torso: 81.5, head: 88, scap: { pro: 0, up: -0.3 } }, move: 1.3, hold: 0.3 },
     ],
-    props: [FLOOR],
+    props: [FLOOR, PARS],
   },
   PL3: {
     frames: [
-      { p: pl({ torso: 100, head: 100, arm: [200, 200], leg: [150, 240], foot: 120 }), hold: 0.5 },
-      { p: pl({ torso: 100, head: 104, arm: [204, 204], leg: [140, 285], foot: 290 }), move: 0.9, hold: 2 },
+      // Crouched with the feet on the floor under the hips, then leaning forward until they lift.
+      { p: pl({ torso: 62, head: 80, arm: [180, 180], leg: [150, 240], legTo: [-30, TOES - 4], foot: 160, bend: -12, scap: { pro: 0.6 } }), hold: 0.5 },
+      { p: pl({ torso: 100, head: 104, arm: [204, 204], leg: [140, 285], foot: 290, bend: -14 }), move: 0.9, hold: 2 },
     ],
-    props: [FLOOR],
+    props: [FLOOR, PARS],
   },
-  PL4: { frames: hold(pl({ arm: [210, 210], leg: [215, 300], foot: 290 })), props: [FLOOR] },
-  PL4b: { frames: hold(pl({ arm: [214, 214], leg: [270, 270], leg2: [215, 300], foot2: 290 })), props: [FLOOR] },
-  PL5: { frames: hold(pl({ arm: [217, 217], leg: [270, 270], spread: { leg: 38 } })), props: [FLOOR], turn: -30, tilt: -4, note: "Seen from low down and turned, so you can see how wide the legs go." },
-  PL6: { frames: hold(pl({ arm: [222, 222], leg: [270, 270] })), props: [FLOOR] },
+  PL4: { frames: hold(pl({ arm: [210, 210], leg: [215, 300], foot: 290 })), props: [FLOOR, PARS] },
+  PL4b: { frames: hold(pl({ arm: [214, 214], leg: [270, 270], leg2: [215, 300], foot2: 290 })), props: [FLOOR, PARS] },
+  PL5: { frames: hold(pl({ arm: [217, 217], leg: [270, 270], spread: { leg: 38 } })), props: [FLOOR, PARS], turn: -58, tilt: 24, note: "Seen from above and to the side, so you can see how wide the legs go." },
+  PL6: { frames: hold(pl({ arm: [222, 222], leg: [270, 270] })), props: [FLOOR, PARS] },
 
   // ---------------- Front lever ----------------
   FL1: {
@@ -409,10 +420,10 @@ export const DRAWN: Record<string, Drawn> = {
 
   // ---------------- Compression ----------------
   CP1: { frames: lsitLift(sit({ leg: [30, 150], foot: 130 }), 38), props: [FLOOR, { kind: "parallettes", x: 0 }] },
-  CP2: { frames: lsitLift(sit(), 82), props: [FLOOR, { kind: "parallettes", x: 0 }], turn: -30, tilt: 6, note: "Turned a little so the stomach muscles show past the arm." },
+  CP2: { frames: lsitLift(sit(), 79), props: [FLOOR, { kind: "parallettes", x: 0 }], turn: -30, tilt: 6, note: "Turned a little so the stomach muscles show past the arm." },
   CP3: { frames: lsitLift(sit({ torso: 342, head: 352, arm: [172, 172], leg: [86, 86] }), 86), props: [FLOOR, { kind: "parallettes", x: 0 }] },
-  CP4: { frames: lsitLift(sit({ torso: 328, head: 340, arm: [166, 166], leg: [22, 150], foot: 150 }), 50), props: [FLOOR, { kind: "parallettes", x: 0 }] },
-  CP5: { frames: lsitLift(sit({ torso: 324, head: 336, arm: [164, 164], leg: [30, 30], leg2: [22, 150], foot2: 150 }), 70), props: [FLOOR, { kind: "parallettes", x: 0 }] },
+  CP4: { frames: lsitLift(sit({ torso: 328, head: 340, arm: [166, 166], leg: [26, 172], foot: 150 }), 50), props: [FLOOR, { kind: "parallettes", x: 0 }] },
+  CP5: { frames: lsitLift(sit({ torso: 324, head: 336, arm: [164, 164], leg: [30, 30], leg2: [26, 172], foot2: 150 }), 70), props: [FLOOR, { kind: "parallettes", x: 0 }] },
   CP6: { frames: lsitLift(sit({ torso: 318, head: 330, arm: [160, 160], leg: [28, 28] }), 80), props: [FLOOR, { kind: "parallettes", x: 0 }] },
   CP7: { frames: hold(sit({ torso: 292, head: 300, arm: [150, 150], hand: 270, leg: [65, 65] })), props: [FLOOR, { kind: "parallettes", x: 0 }] },
 
@@ -446,7 +457,7 @@ export const DRAWN: Record<string, Drawn> = {
   },
   AB4: {
     frames: [
-      { p: { anchor: "wrist", at: [0, W], torso: 90, head: 95, arm: [250, 180], hand: 270, leg: [270, 270], legTo: [-100, -9], leg2To: [-100, -9], foot: 150, foot2: 150 }, hold: 0.4 },
+      { p: { anchor: "wrist", at: [0, W], torso: 90, head: 95, arm: [250, 180], hand: 270, leg: [270, 270], legTo: [-100, TOES], leg2To: [-100, TOES], foot: 135, foot2: 135 }, hold: 0.4 },
       { p: { anchor: "wrist", at: [0, W], torso: 90, head: 95, arm: [250, 180], hand: 270, leg: [270, 270] }, move: 1, hold: 2.2 },
     ],
     props: [FLOOR],
@@ -458,7 +469,8 @@ export const DRAWN: Record<string, Drawn> = {
 
   // ---------------- Human flag (front view) ----------------
   HFL1: {
-    frames: hold({ anchor: "elbow", at: [0, -6], torso: 77, head: 80, arm: [180, 90], hand: 90, arm2: [10, 10], leg: [257, 257], foot: 215 }),
+    // Forearm flat on the floor, pointing at you, as in a real side plank.
+    frames: hold({ anchor: "elbow", at: [0, -7.5], torso: 77, head: 80, arm: [180, 90], hand: 90, toward: { arm: 90, arm2: 0 }, arm2: [10, 10], leg: [257, 257], foot: 215 }),
     props: [FLOOR],
     view: "front",
   },
@@ -514,23 +526,30 @@ export const DRAWN: Record<string, Drawn> = {
       { p: push(pushBottom, 82, { arm2: [180, 180], hand2: 90, spread: { arm2: 69 } }), move: 1.2, hold: 0.3 },
     ],
     props: [FLOOR],
-    turn: -25,
-    tilt: 4,
-    note: "Turned so you can see the other arm reaching out to the side.",
+    turn: 60,
+    tilt: 28,
+    note: "Seen from above, so you can see the other arm reaching out to the side.",
   },
+  // The free hand rests on the lower back; the working hand sits under the chest and the feet go wide for balance.
   OPU2: {
     frames: [
-      { p: { anchor: "shoulder", at: [-4, -96], torso: 49, head: 54, arm: [180, 180], armTo: [6, -44.5], hand: 90, arm2: [230, 70], hand2: 70, leg: [240, 240], legTo: [-105, -9], leg2To: [-108, -10], foot: 150, foot2: 150 }, hold: 0.4 },
-      { p: { anchor: "shoulder", at: [14, -70], torso: 62, head: 66, arm: [180, 180], armTo: [6, -44.5], hand: 90, arm2: [230, 70], hand2: 70, leg: [240, 240], legTo: [-105, -9], leg2To: [-108, -10], foot: 150, foot2: 150 }, move: 1.3, hold: 0.3 },
+      { p: { anchor: "shoulder", at: [-4, -96], torso: 49, head: 54, arm: [180, 180], armTo: [6, -44.5], hand: 90, arm2: [230, 70], arm2To: [-41, -78.4], leg: [240, 240], legTo: [-105, TOES], leg2To: [-108, TOES], foot: 135, foot2: 135, spread: { arm: -8, arm2: -15, leg: 12 } }, hold: 0.4 },
+      { p: { anchor: "shoulder", at: [14, -70], torso: 62, head: 66, arm: [180, 180], armTo: [6, -44.5], hand: 90, arm2: [230, 70], arm2To: [-26.1, -61.2], leg: [240, 240], legTo: [-105, TOES], leg2To: [-108, TOES], foot: 135, foot2: 135, spread: { arm: -8, arm2: -15, leg: 12 } }, move: 1.3, hold: 0.3 },
     ],
     props: [FLOOR, { kind: "box", x: -14, w: 40, h: 40 }],
+    turn: 30,
+    tilt: 22,
+    note: "Seen from above, so you can see the free hand on the back and the wide feet.",
   },
   OPU3: {
     frames: [
-      { p: push(pushTop, 67, { arm2: [230, 70], hand2: 70, leg2To: [-122, -10] }), hold: 0.4 },
-      { p: push(pushBottom, 82, { arm2: [230, 70], hand2: 70, leg2To: [-122, -10] }), move: 1.5, hold: 0.3 },
+      { p: push(pushTop, 67, { arm2: [230, 70], arm2To: [-40.7, -55.2], leg2To: [-122, TOES], spread: { arm: -8, arm2: -15, leg: 12 } }), hold: 0.4 },
+      { p: push([8, -35], 80, { arm2: [230, 70], arm2To: [-32.6, -40], leg2To: [-122, TOES], spread: { arm: -8, arm2: -15, leg: 12 } }), move: 1.5, hold: 0.3 },
     ],
     props: [FLOOR],
+    turn: 30,
+    tilt: 22,
+    note: "Seen from above, so you can see the free hand on the back and the wide feet.",
   },
 
   // ---------------- Pistol squat ----------------
@@ -546,7 +565,7 @@ export const DRAWN: Record<string, Drawn> = {
       { p: stand({ arm: [85, 85], leg2: [100, 100], foot2: 85 }), hold: 0.5 },
       { p: stand({ torso: 26, head: 12, arm: [80, 80], leg: [106, 198], foot: 90, leg2: [82, 82], foot2: 75 }), move: 1.8, hold: 0.4 },
     ],
-    props: [FLOOR, { kind: "box", x: -72, w: 46, h: 46 }],
+    props: [FLOOR, { kind: "box", x: -62, w: 48, h: 50 }],
   },
   PS3: {
     frames: [
@@ -559,7 +578,7 @@ export const DRAWN: Record<string, Drawn> = {
     frames: [
       { p: stand({ arm: [85, 85], leg2: [100, 100], foot2: 85 }), hold: 0.5 },
       { p: stand({ torso: 30, head: 14, arm: [75, 75], leg: [84, 212], foot: 90, leg2: [86, 86], foot2: 75, bend: -10 }), move: 3, hold: 0.3 },
-      { p: stand({ torso: 30, head: 14, arm: [75, 75], leg: [84, 212], foot: 90, leg2To: [6, -6], foot2: 90 }), move: 0.4, hold: 0.3 },
+      { p: stand({ torso: 30, head: 14, arm: [75, 75], leg: [84, 212], foot: 90, leg2To: [6, ANKLE], foot2: 90 }), move: 0.4, hold: 0.3 },
       { p: stand(), move: 1, hold: 0.4 },
     ],
     props: [FLOOR],
@@ -587,9 +606,15 @@ function oneArmHang(shoulder: Vec): Pose {
   return { anchor: "shoulder", at: shoulder, torso: 0, head: 0, arm: [170, 170], hand: 170, arm2: [0, 0], arm2To: [-4, BAR_Y + 5], hand2: 0, leg: [182, 182], leg2: [178, 178] };
 }
 
+/** Seen straight from the side, a bar points at you and hides behind the hands; a little turn shows it. */
+const barView = (a: Drawn): Partial<Drawn> =>
+  a.view !== "front" && a.turn === undefined && a.tilt === undefined && a.props.some((p) => p.kind === "bar")
+    ? { turn: 30, tilt: 8, note: "Turned a little so you can see the bar." }
+    : {};
+
 export const FORM: Record<string, FormAnim> = Object.fromEntries(
   Object.entries(DRAWN).map(([id, a]) => [
     id,
-    { ...a, frames: settleFrames(a.frames, a.props, a.view === "front"), muscles: WORKED[id]?.main ?? [], help: WORKED[id]?.help ?? [] },
+    { ...a, ...barView(a), frames: settleFrames(a.frames, a.props, a.view === "front"), muscles: WORKED[id]?.main ?? [], help: WORKED[id]?.help ?? [] },
   ]),
 );

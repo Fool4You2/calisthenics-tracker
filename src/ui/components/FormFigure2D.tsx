@@ -427,13 +427,21 @@ function Props({ props, box, layer, view }: { props: Prop[]; box: Box; layer: "b
         out.push(<line key={k} x1={p.x1} y1={p.y} x2={p.x2} y2={p.y} stroke={C.propHi} strokeWidth={5} strokeLinecap="round" />);
         break;
       case "parallettes": {
+        // Two low bars running front to back, one under each hand, each on a foot at both ends.
         (across ? [-16, 16] : [0]).forEach((z, j) => {
-          const [x, y] = at(p.x, 0, z);
+          const [x0, y0] = at(p.x - 17, 0, z);
+          const [x1, y1] = at(p.x + 17, 0, z);
+          const leg = (x: number, y: number, d: number) => (
+            <>
+              <line x1={x + d} y1={y + PAR_TOP} x2={x + d} y2={y} />
+              <line x1={x + d - 5} y1={y} x2={x + d + 5} y2={y} />
+            </>
+          );
           out.push(
             <g key={`${k}${j}`} stroke={C.prop} strokeWidth={2} strokeLinecap="round" fill="none">
-              <line x1={x} y1={y + PAR_TOP} x2={x - 9} y2={y} />
-              <line x1={x} y1={y + PAR_TOP} x2={x + 9} y2={y} />
-              <circle cx={x} cy={y + PAR_TOP} r={PAR_R} fill={C.prop} />
+              {leg(x0, y0, 3)}
+              {leg(x1, y1, -3)}
+              <line x1={x0} y1={y0 + PAR_TOP} x2={x1} y2={y1 + PAR_TOP} stroke={C.propHi} strokeWidth={PAR_R * 2} />
             </g>,
           );
         });

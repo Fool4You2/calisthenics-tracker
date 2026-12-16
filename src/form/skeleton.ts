@@ -80,6 +80,8 @@ export interface Pose {
   bend?: number;
   /** Shoulder blades, each -1 to 1: `pro` forward round the ribs (+) or squeezed back (-); `up` shrugged (+) or pulled down (-). */
   scap?: { pro?: number; up?: number };
+  /** Degrees each forearm (and hand) tips toward the camera, out of the drawing's flat plane: a forearm on the floor pointing at you. */
+  toward?: { arm?: number; arm2?: number };
 }
 
 export interface Angles {
@@ -90,6 +92,8 @@ export interface Angles {
   spA: number; spA2: number; spL: number; spL2: number;
   /** Spine bend (degrees) and shoulder blades (-1 to 1). */
   bend: number; pro: number; up: number;
+  /** Forearms tipped toward the camera, degrees. */
+  tA: number; tA2: number;
 }
 
 export type Root = "s1" | "s2" | "h1" | "h2";
@@ -102,9 +106,9 @@ export interface Body extends Record<Joint, Vec> {
   z: Record<Joint | Root, number>;
 }
 
-const ANGLE_KEYS = ["torso", "head", "ua", "fa", "hand", "ua2", "fa2", "hand2", "th", "sh", "foot", "th2", "sh2", "foot2", "spA", "spA2", "spL", "spL2", "bend", "pro", "up"] as const;
+const ANGLE_KEYS = ["torso", "head", "ua", "fa", "hand", "ua2", "fa2", "hand2", "th", "sh", "foot", "th2", "sh2", "foot2", "spA", "spA2", "spL", "spL2", "bend", "pro", "up", "tA", "tA2"] as const;
 /** Angles that are really amounts: blended straight, not the short way round a circle. */
-const AMOUNTS = new Set<string>(["bend", "pro", "up", "spA", "spA2", "spL", "spL2"]);
+const AMOUNTS = new Set<string>(["bend", "pro", "up", "spA", "spA2", "spL", "spL2", "tA", "tA2"]);
 
 function anglesOf(p: Pose): Angles {
   const arm2 = p.arm2 ?? p.arm;
@@ -121,6 +125,7 @@ function anglesOf(p: Pose): Angles {
     spA: p.spread?.arm ?? 0, spA2: p.spread?.arm2 ?? p.spread?.arm ?? 0,
     spL: p.spread?.leg ?? 0, spL2: p.spread?.leg2 ?? p.spread?.leg ?? 0,
     bend: p.bend ?? 0, pro: p.scap?.pro ?? 0, up: p.scap?.up ?? 0,
+    tA: p.toward?.arm ?? 0, tA2: p.toward?.arm2 ?? p.toward?.arm ?? 0,
   };
 }
 
@@ -163,10 +168,13 @@ export function layout(a: Angles, hip: Vec, wide = false): Body {
   const flat = (sp: number) => (wide ? 1 : Math.cos(sp * RAD));
   const out = (sp: number) => (wide ? 0 : Math.sin(sp * RAD));
   const kA = flat(a.spA), kA2 = flat(a.spA2), kL = flat(a.spL), kL2 = flat(a.spL2);
+  // A forearm tipped toward the camera is seen shortened too, the rest of it coming at you.
+  const cT = Math.cos(a.tA * RAD), cT2 = Math.cos(a.tA2 * RAD);
+  const sT = Math.sin(a.tA * RAD), sT2 = Math.sin(a.tA2 * RAD);
   const elbow = add(s1, scale(dir(a.ua), LEN.upperArm * kA));
-  const wrist = add(elbow, scale(dir(a.fa), LEN.foreArm * kA));
+  const wrist = add(elbow, scale(dir(a.fa), LEN.foreArm * kA * cT));
   const elbow2 = add(s2, scale(dir(a.ua2), LEN.upperArm * kA2));
-  const wrist2 = add(elbow2, scale(dir(a.fa2), LEN.foreArm * kA2));
+  const wrist2 = add(elbow2, scale(dir(a.fa2), LEN.foreArm * kA2 * cT2));
   const knee = add(h1, scale(dir(a.th), LEN.thigh * kL));
   const ankle = add(knee, scale(dir(a.sh), LEN.shin * kL));
   const knee2 = add(h2, scale(dir(a.th2), LEN.thigh * kL2));
@@ -177,15 +185,15 @@ export function layout(a: Angles, hip: Vec, wide = false): Body {
   const z = {
     hip: 0, chest: 0, shoulder: 0, head: 0,
     s1: zS, s2: -zS, h1: zH, h2: -zH,
-    elbow: zS + oA * LEN.upperArm, wrist: zS + oA * ARM, handTip: zS + oA * (ARM + LEN.hand),
-    elbow2: -zS + oA2 * LEN.upperArm, wrist2: -zS + oA2 * ARM, handTip2: -zS + oA2 * (ARM + LEN.hand),
+    elbow: zS + oA * LEN.upperArm, wrist: zS + oA * ARM + sT * LEN.foreArm, handTip: zS + oA * (ARM + LEN.hand) + sT * (LEN.foreArm + LEN.hand),
+    elbow2: -zS + oA2 * LEN.upperArm, wrist2: -zS + oA2 * ARM + sT2 * LEN.foreArm, handTip2: -zS + oA2 * (ARM + LEN.hand) + sT2 * (LEN.foreArm + LEN.hand),
     knee: zH + oL * LEN.thigh, ankle: zH + oL * LEG, toe: zH + oL * (LEG + LEN.foot),
     knee2: -zH + oL2 * LEN.thigh, ankle2: -zH + oL2 * LEG, toe2: -zH + oL2 * (LEG + LEN.foot),
   };
   return {
     angles: a, hip, chest, shoulder, s1, s2, h1, h2, head, z,
-    elbow, wrist, handTip: add(wrist, scale(dir(a.hand), LEN.hand * kA)),
-    elbow2, wrist2, handTip2: add(wrist2, scale(dir(a.hand2), LEN.hand * kA2)),
+    elbow, wrist, handTip: add(wrist, scale(dir(a.hand), LEN.hand * kA * cT)),
+    elbow2, wrist2, handTip2: add(wrist2, scale(dir(a.hand2), LEN.hand * kA2 * cT2)),
     knee, ankle, toe: add(ankle, scale(dir(a.foot), LEN.foot * kL)),
     knee2, ankle2, toe2: add(ankle2, scale(dir(a.foot2), LEN.foot * kL2)),
   };

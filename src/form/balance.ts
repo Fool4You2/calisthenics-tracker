@@ -36,7 +36,7 @@ function surfaceAt(props: Prop[], x: number): number[] {
   const out: number[] = [];
   for (const p of props) {
     if (p.kind === "floor") out.push(0);
-    if (p.kind === "parallettes" && Math.abs(x - p.x) < 10) out.push(-20);
+    if (p.kind === "parallettes" && Math.abs(x - p.x) < 17) out.push(-20);
     if (p.kind === "box" && x > p.x - 2 && x < p.x + p.w + 2) out.push(-p.h);
     if (p.kind === "mats") out.push(-p.n * 5);
   }
@@ -60,12 +60,12 @@ export function supportOf(props: Prop[], b: Body): Support | undefined {
     // The heel of the hand, or of the foot, sits a little behind the wrist or ankle.
     const heel: Vec = [b[a][0] - (b[c][0] - b[a][0]) * 0.3, b[a][1] - (b[c][1] - b[a][1]) * 0.3];
     for (const q of [b[a], b[c], heel]) {
-      if (surfaceAt(props, q[0]).some((y) => Math.abs(q[1] - y) < 7)) xs.push(q[0]);
+      if (surfaceAt(props, q[0]).some((y) => Math.abs(q[1] - y) < 10)) xs.push(q[0]);
     }
   }
   for (const j of ["elbow", "elbow2", "knee", "knee2"] as const) {
     const q = b[j];
-    if (surfaceAt(props, q[0]).some((y) => Math.abs(q[1] - y) < 7)) xs.push(q[0]);
+    if (surfaceAt(props, q[0]).some((y) => Math.abs(q[1] - y) < 10)) xs.push(q[0]);
   }
   if (!xs.length) return undefined;
   return { kind: "base", lo: Math.min(...xs), hi: Math.max(...xs) };

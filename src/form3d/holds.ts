@@ -43,7 +43,7 @@ export function holdsFor(b: Body, props: Prop[]): Holds {
           if (Math.abs(x - p.x) < 16) grip = { at: new Vector3(p.x, 0, 0), axis: new Vector3(0, 1, 0), r: GEAR.poleR, curl: 95 };
           break;
         case "parallettes":
-          if (Math.hypot(x - p.x, y + GEAR.parTop) < 14) grip = { at: new Vector3(p.x, GEAR.parTop, Math.sign(z || (i ? -1 : 1)) * HAND_Z), axis: new Vector3(0, 0, 1), r: GEAR.parR, curl: 95 };
+          if (Math.hypot(x - p.x, y + GEAR.parTop) < 14) grip = { at: new Vector3(p.x, GEAR.parTop, Math.sign(z || (i ? -1 : 1)) * HAND_Z), axis: new Vector3(1, 0, 0), r: GEAR.parR, curl: 100, push: true };
           break;
         case "rings":
           if (Math.hypot(x - p.x, y - p.y) < 22) grip = { axis: new Vector3(1, 0, 0), r: GEAR.ringTube, neutral: true, curl: 110 };

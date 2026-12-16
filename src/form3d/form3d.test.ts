@@ -116,12 +116,24 @@ describe.skipIf(!HAVE_MODEL)("posing the 3D body", () => {
       for (const [side, joint] of [[1, "wrist"], [0, "wrist2"]] as const) {
         const m = new Matrix4().fromArray(mats, BONES.indexOf(`hand${side}`) * 16);
         const at = new Vector3(side ? -wrist.x : wrist.x, wrist.y, wrist.z).applyMatrix4(m);
-        const want = new Vector3(b[joint][0], -b[joint][1], 0);
+        const want = new Vector3(b[joint][0], -b[joint][1], b.z[joint]);
         // Hands closing round a pole slide onto it, so allow a little more there.
         expect(at.distanceTo(want), `${id} ${joint}`).toBeLessThan(holds.grips[side ? 0 : 1] ? 12 : 2.5);
       }
     }
   });
+
+  it("rests on the floor without sinking into it, in every position of every move", () => {
+    for (const { id, anim, body: b } of poses) {
+      if (!anim.props.some((p) => p.kind === "floor")) continue;
+      const holds = holdsFor(b, anim.props);
+      const out = skinned(poseRig(b, { wide: anim.view === "front", hold: holds.hold, grips: holds.grips }));
+      let low = Infinity;
+      for (let i = 1; i < out.length; i += 3) low = Math.min(low, out[i]);
+      // Skin presses into the floor a little where it touches; a head or knee through it is a mistake.
+      expect(low, id).toBeGreaterThan(-1.6);
+    }
+  }, 60_000);
 
   it("closes the hands round the bar when hanging and lays them flat on the floor", () => {
     const hang = resolve(FORM.FL1.frames[0].p).body;
