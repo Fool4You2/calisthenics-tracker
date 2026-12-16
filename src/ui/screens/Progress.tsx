@@ -4,8 +4,8 @@ import { cx, fmtDate, fmtValue, Page, Section } from "../components/ui";
 import { metricOf, stepLabel, useApp } from "../data";
 import { navigate } from "../router";
 
-const AXIS = { stroke: "#8e98a5", fontSize: 11, tickLine: false } as const;
-const TIP = { contentStyle: { background: "#232d3a", border: "1px solid #2e3946", borderRadius: 10 }, cursor: { fill: "#2e394655" } };
+const AXIS = { stroke: "#a3a3a3", fontSize: 11, tickLine: false } as const;
+const TIP = { contentStyle: { background: "#1c1c1c", border: "1px solid #2b2b2b", borderRadius: 10 }, cursor: { fill: "#2b2b2b88" } };
 
 export function ProgressScreen({ stepId }: { stepId?: string }) {
   const data = useApp();
@@ -32,7 +32,7 @@ export function ProgressScreen({ stepId }: { stepId?: string }) {
     }
     return row;
   });
-  const palette = ["#ebb04b", "#86be9e", "#86a9cc", "#d39acb", "#e8e0a0", "#e86f5f", "#9fd3d6", "#c7a27c"];
+  const palette = ["#f0b44c", "#8fc4a3", "#a5b7c8", "#d39acb", "#e8e0a0", "#ec7666", "#9fd3d6", "#c7a27c"];
 
   // Consistency: last 12 weeks, Monday-first.
   const trained = new Set(entries.map((e) => toDay(e.date)));
@@ -73,11 +73,11 @@ export function ProgressScreen({ stepId }: { stepId?: string }) {
           <div className="h-48">
             <ResponsiveContainer>
               <LineChart data={series} margin={{ left: -20, right: 8, top: 8 }}>
-                <CartesianGrid stroke="#2e3946" vertical={false} />
+                <CartesianGrid stroke="#2b2b2b" vertical={false} />
                 <XAxis dataKey="date" {...AXIS} />
                 <YAxis {...AXIS} allowDecimals={false} />
                 <Tooltip {...TIP} formatter={(v) => fmtValue(metric, Number(v))} />
-                <Line type="monotone" dataKey="best" name="Best set, good form" stroke="#ebb04b" strokeWidth={2.5} dot={{ r: 3 }} />
+                <Line type="monotone" dataKey="best" name="Best set, good form" stroke="#f0b44c" strokeWidth={2.5} dot={{ r: 3 }} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -88,7 +88,7 @@ export function ProgressScreen({ stepId }: { stepId?: string }) {
         <div className="h-52">
           <ResponsiveContainer>
             <BarChart data={volume} margin={{ left: -20, right: 8, top: 8 }}>
-              <CartesianGrid stroke="#2e3946" vertical={false} />
+              <CartesianGrid stroke="#2b2b2b" vertical={false} />
               <XAxis dataKey="week" {...AXIS} />
               <YAxis {...AXIS} allowDecimals={false} />
               <Tooltip {...TIP} />

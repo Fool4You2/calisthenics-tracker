@@ -59,13 +59,13 @@ export function BodyScreen() {
           <div className="h-48">
             <ResponsiveContainer>
               <LineChart data={chart} margin={{ left: -20, right: 8, top: 8 }}>
-                <CartesianGrid stroke="#2e3946" vertical={false} />
-                <XAxis dataKey="date" stroke="#8e98a5" fontSize={11} tickLine={false} />
-                <YAxis stroke="#8e98a5" fontSize={11} tickLine={false} domain={["dataMin - 1", Math.max(settings.targetWeightKg, 0) + 0.5]} />
-                <Tooltip contentStyle={{ background: "#232d3a", border: "1px solid #2e3946", borderRadius: 10 }} />
-                <ReferenceLine y={settings.targetWeightKg} stroke="#86be9e" strokeDasharray="4 4" />
-                <Line dataKey="kg" name="Weight" stroke="#8e98a5" dot={{ r: 2 }} />
-                <Line dataKey="avg" name="7-day average" stroke="#ebb04b" strokeWidth={2.5} dot={false} />
+                <CartesianGrid stroke="#2b2b2b" vertical={false} />
+                <XAxis dataKey="date" stroke="#a3a3a3" fontSize={11} tickLine={false} />
+                <YAxis stroke="#a3a3a3" fontSize={11} tickLine={false} domain={["dataMin - 1", Math.max(settings.targetWeightKg, 0) + 0.5]} />
+                <Tooltip contentStyle={{ background: "#1c1c1c", border: "1px solid #2b2b2b", borderRadius: 10 }} />
+                <ReferenceLine y={settings.targetWeightKg} stroke="#8fc4a3" strokeDasharray="4 4" />
+                <Line dataKey="kg" name="Weight" stroke="#a3a3a3" dot={{ r: 2 }} />
+                <Line dataKey="avg" name="7-day average" stroke="#f0b44c" strokeWidth={2.5} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>

@@ -10,8 +10,8 @@ import { project } from "../../form/skeleton";
 import type { Box, Engine } from "../../form3d/engine";
 import { cx } from "./ui";
 
-const INK = "#ece8e1";
-const BG = "#1b232e";
+const INK = "#ffffff";
+const BG = "#141414";
 const AMBER = "#e9a640";
 
 /** Where the camera is: turned (yaw) and raised to look down (pitch). */

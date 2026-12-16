@@ -29,13 +29,13 @@ export interface Shot {
 }
 
 const COL = {
-  bg: 0x1b232e,
-  floor: 0x253041,
-  grid: 0x3a4657,
-  prop: 0x7c8796,
-  metal: 0xb4bcc6,
+  bg: 0x141414,
+  floor: 0x1f1f1f,
+  grid: 0x333333,
+  prop: 0x858585,
+  metal: 0xc2c2c2,
   wood: 0x8a6a4a,
-  strap: 0x2c3440,
+  strap: 0x2e2e2e,
   amber: new THREE.Color(0xf0a93a),
   amberSoft: new THREE.Color(0xd9b07c),
 };
@@ -142,7 +142,7 @@ class Engine {
     uAmberSoft: { value: COL.amberSoft },
   };
   key = new THREE.DirectionalLight(0xfff4ec, 2.3);
-  rim = new THREE.DirectionalLight(0xbfd4ff, 1.1);
+  rim = new THREE.DirectionalLight(0xe6ebf0, 1.1);
   top = new THREE.DirectionalLight(0xffffff, 0.9);
   sets = new Map<FormAnim, PropSet>();
   current?: PropSet;
@@ -360,14 +360,14 @@ function buildProps(props: Prop[]): PropSet {
       }
       case "wall": {
         // A slab, so it shows edge-on from the side too.
-        const wall = new THREE.Mesh(new THREE.BoxGeometry(5, 420, 320), std(0x34425a, { roughness: 0.9 }));
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(5, 420, 320), std(0x2e2e2e, { roughness: 0.9 }));
         wall.position.set(p.x + (p.room === "right" ? -2.5 : 2.5), 210, 0);
         wall.receiveShadow = true;
         group.add(wall);
         break;
       }
       case "wallBehind": {
-        const wall = new THREE.Mesh(new THREE.PlaneGeometry(p.x2 - p.x1 + 200, -p.top + 60), std(0x222c39, { roughness: 0.95 }));
+        const wall = new THREE.Mesh(new THREE.PlaneGeometry(p.x2 - p.x1 + 200, -p.top + 60), std(0x1c1c1c, { roughness: 0.95 }));
         wall.position.set((p.x1 + p.x2) / 2, (-p.top + 60) / 2, -36);
         wall.receiveShadow = true;
         group.add(wall);
@@ -421,7 +421,7 @@ function buildProps(props: Prop[]): PropSet {
       }
       case "mats":
         for (let i = 0; i < p.n; i++) {
-          const mat = new THREE.Mesh(new THREE.BoxGeometry(p.w, GEAR.matH - 0.4, 70), std(i % 2 ? 0x3d5a73 : 0x34506a, { roughness: 0.9 }));
+          const mat = new THREE.Mesh(new THREE.BoxGeometry(p.w, GEAR.matH - 0.4, 70), std(i % 2 ? 0x3a3a3a : 0x323232, { roughness: 0.9 }));
           mat.position.set(p.x + p.w / 2, GEAR.matH * i + GEAR.matH / 2, 0);
           add(mat);
         }

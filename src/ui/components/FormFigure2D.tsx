@@ -12,20 +12,20 @@ import { camera, dir, project, resolve, type Body, type Projected, type Vec } fr
 import { cx } from "./ui";
 
 const C = {
-  ink: "#ece8e1",
+  ink: "#ffffff",
   line: "#160406",
   farLine: "#160406",
   /** The head: pale, like bone. */
   skin: "#d9d3cc",
   skinFar: "#a09993",
-  shorts: "#2a5257",
+  shorts: "#2e2e2e",
   shade: "#5b524c",
   shine: "#ffe6e2",
   /** Ink for the face. */
   stroke: "#3a2624",
-  bg: "#1b232e",
-  prop: "#6f7a88",
-  propHi: "#8e98a5",
+  bg: "#141414",
+  prop: "#7a7a7a",
+  propHi: "#a3a3a3",
   amber: "#e9a640",
   amberLine: "#8f5a19",
   /** Helping muscles: a paler, quieter amber. */

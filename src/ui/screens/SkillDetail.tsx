@@ -327,12 +327,12 @@ function StepPanel({ skill, step }: { skill: Skill; step: Step }) {
         <div className="mb-4 h-40" aria-label={`History chart for ${step.name}`}>
           <ResponsiveContainer>
             <LineChart data={chart} margin={{ left: -24, right: 8, top: 8 }}>
-              <CartesianGrid stroke="#2e3946" vertical={false} />
-              <XAxis dataKey="date" stroke="#8e98a5" fontSize={11} tickLine={false} />
-              <YAxis stroke="#8e98a5" fontSize={11} tickLine={false} allowDecimals={false} />
-              <Tooltip contentStyle={{ background: "#232d3a", border: "1px solid #2e3946", borderRadius: 10 }} />
-              <Line type="monotone" dataKey="best" name="Best clean" stroke="#ebb04b" strokeWidth={2.5} dot={{ r: 3 }} />
-              <Line type="monotone" dataKey="any" name="Best any" stroke="#8e98a5" strokeDasharray="4 4" dot={false} />
+              <CartesianGrid stroke="#2b2b2b" vertical={false} />
+              <XAxis dataKey="date" stroke="#a3a3a3" fontSize={11} tickLine={false} />
+              <YAxis stroke="#a3a3a3" fontSize={11} tickLine={false} allowDecimals={false} />
+              <Tooltip contentStyle={{ background: "#1c1c1c", border: "1px solid #2b2b2b", borderRadius: 10 }} />
+              <Line type="monotone" dataKey="best" name="Best clean" stroke="#f0b44c" strokeWidth={2.5} dot={{ r: 3 }} />
+              <Line type="monotone" dataKey="any" name="Best any" stroke="#a3a3a3" strokeDasharray="4 4" dot={false} />
             </LineChart>
           </ResponsiveContainer>
         </div>

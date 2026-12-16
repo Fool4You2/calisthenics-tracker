@@ -7,17 +7,17 @@
 @import "@fontsource/barlow-condensed/latin-700.css";
 
 @theme {
-  --color-bg: #131922;
-  --color-surface: #1b232e;
-  --color-raised: #232d3a;
-  --color-line: #2e3946;
-  --color-chalk: #ece8e1;
-  --color-mute: #8e98a5;
-  --color-amber: #ebb04b;
+  --color-bg: #000000;
+  --color-surface: #111111;
+  --color-raised: #1c1c1c;
+  --color-line: #2b2b2b;
+  --color-chalk: #ffffff;
+  --color-mute: #a3a3a3;
+  --color-amber: #f0b44c;
   --color-amber-deep: #8a6420;
-  --color-sage: #86be9e;
-  --color-steel: #86a9cc;
-  --color-coral: #e86f5f;
+  --color-sage: #8fc4a3;
+  --color-steel: #a5b7c8;
+  --color-coral: #ec7666;
   --font-weight-400: 400;
   --font-weight-500: 500;
   --font-weight-600: 600;
@@ -26,6 +26,9 @@
   --font-display: "Barlow Condensed", "Barlow", system-ui, sans-serif;
 }
 
+html {
+  color-scheme: dark; /* the phone's own pickers and scrollbars match */
+}
 html,
 body,
 #root {
