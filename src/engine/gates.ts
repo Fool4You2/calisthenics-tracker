@@ -28,7 +28,7 @@ export function evaluateGate(
   manual: Record<string, boolean>,
 ): GateResult {
   const stepCond = (id: string): GateCondition => ({
-    label: `${id} ${stepName(id)}`,
+    label: stepName(id),
     met: isPassed(progress[id]),
     kind: "step",
     stepId: id,

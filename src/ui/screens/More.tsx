@@ -8,13 +8,13 @@ import { href } from "../router";
 export function MoreScreen() {
   const { entries, bodyweightKg, settings } = useApp();
   const links = [
-    { to: "/progress", title: "Progress", sub: `${entries.length} sessions logged, bests, weekly volume, calendar` },
+    { to: "/progress", title: "Progress", sub: `${entries.length} sessions logged, personal bests, how much you train each week, calendar` },
     { to: "/body", title: "Body", sub: `${bodyweightKg ?? "–"} kg now, goal ${settings.targetWeightKg} kg` },
-    { to: "/settings", title: "Settings", sub: "Schedule, templates, criteria, caps, backup" },
+    { to: "/settings", title: "Settings", sub: "Your week, session plans, targets, limits and backup" },
     { to: "/form", title: "Form guide", sub: FORM_3D ? "Every move on a moving 3D body, with the muscles it works" : "Every move drawn and moving, with the muscles it works" },
     { to: "/coach", title: "Coach's notes", sub: "A warm-up to follow, how to order a session, and how to look after your joints" },
-    { to: "/words", title: "Words explained", sub: "Tuck, straddle, clean, deload and the rest, in plain language" },
-    { to: "/onboarding", title: "Setup wizard", sub: settings.onboarded ? "Re-check your levels and equipment" : "Not finished yet" },
+    { to: "/words", title: "Words explained", sub: "Tuck, wide legs, good form, easy week and the rest, in plain language" },
+    { to: "/onboarding", title: "Setup", sub: settings.onboarded ? "Re-check your levels and equipment" : "Not finished yet" },
   ];
   return (
     <Page title="More">

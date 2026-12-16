@@ -90,7 +90,7 @@ export function BodyScreen() {
         </form>
       </Section>
 
-      <Section title="Weighted pull-ups">
+      <Section title="Pull-ups with extra weight">
         <Panel>
           {weighted ? (
             <p>
@@ -98,7 +98,7 @@ export function BodyScreen() {
               <span className="num text-xl font-600 text-amber">{pctOfBodyweight(weighted.s.addedKg!, bodyweightKg)?.toFixed(0)}%</span> of your current bodyweight.
             </p>
           ) : (
-            <p className="text-mute">No weighted sets logged yet. Add load on a pull-up set in the logger.</p>
+            <p className="text-mute">No pull-ups with extra weight logged yet. Type the extra kg when you log a pull-up set.</p>
           )}
           {mu3?.minAddedPctBW && bodyweightKg && (
             <p className="mt-2 text-sm text-mute">

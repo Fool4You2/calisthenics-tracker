@@ -58,12 +58,12 @@ export function SettingsScreen({ section }: { section?: string }) {
             </select>
           </Field>
           <div className="grid grid-cols-2 gap-x-3">
-            <NumberSetting label="Max active strength skills" value={settings.maxActiveStrengthSkills} min={1} onSave={(n) => saveSettings({ maxActiveStrengthSkills: Math.round(n) })} />
-            <NumberSetting label="Clean sessions to achieve" value={settings.achieveAfterCleanSessions} min={1} onSave={(n) => saveSettings({ achieveAfterCleanSessions: Math.round(n) })} />
-            <NumberSetting label="Easy week every N weeks" value={settings.deloadEveryWeeks} hint="Hold targets are halved that week. 0 turns easy weeks off." onSave={(n) => saveSettings({ deloadEveryWeeks: Math.round(n) })} />
+            <NumberSetting label="Most hard strength skills at once" value={settings.maxActiveStrengthSkills} min={1} onSave={(n) => saveSettings({ maxActiveStrengthSkills: Math.round(n) })} />
+            <NumberSetting label="Good-form sessions to move up a step" value={settings.achieveAfterCleanSessions} min={1} onSave={(n) => saveSettings({ achieveAfterCleanSessions: Math.round(n) })} />
+            <NumberSetting label="An easy week every how many weeks?" value={settings.deloadEveryWeeks} hint="Hold targets are halved that week. 0 turns easy weeks off." onSave={(n) => saveSettings({ deloadEveryWeeks: Math.round(n) })} />
             <NumberSetting label="Rest timer (seconds)" value={settings.restTimerSec} min={10} onSave={(n) => saveSettings({ restTimerSec: Math.round(n) })} />
           </div>
-          <Field label="Program start (deload cycle counts from this week)">
+          <Field label="When you started (easy weeks are counted from this week)">
             <input type="date" value={settings.programStartDate} onChange={(e) => e.target.value && saveSettings({ programStartDate: e.target.value })} />
           </Field>
           <label className="flex min-h-11 items-center gap-3">
@@ -89,29 +89,29 @@ export function SettingsScreen({ section }: { section?: string }) {
               onChange={(e) => {
                 const m = e.target.value as typeof settings.hspuMeaning;
                 const milestone = m === "freestanding"
-                  ? { ...settings.milestone, id: "HSU8", label: "Freestanding HSPU" }
-                  : { ...settings.milestone, id: "HSU5", label: "Full-range wall HSPU" };
+                  ? { ...settings.milestone, id: "HSU8", label: "Handstand push-up with no wall" }
+                  : { ...settings.milestone, id: "HSU5", label: "Wall handstand push-ups, all the way down" };
                 void saveSettings({ hspuMeaning: m, milestone });
               }}
             >
-              <option value="unconfirmed">Not decided (wall reps by default)</option>
-              <option value="wall">Full-range wall reps</option>
-              <option value="freestanding">Freestanding reps</option>
-              <option value="both">Both: wall first, then freestanding</option>
+              <option value="unconfirmed">Not decided (against the wall for now)</option>
+              <option value="wall">Against the wall, all the way down</option>
+              <option value="freestanding">With no wall</option>
+              <option value="both">Both: against the wall first, then with no wall</option>
             </select>
           </Field>
           <div className="grid grid-cols-2 gap-x-3">
-            <Field label="Milestone start"><input type="date" value={settings.milestone.startDate} onChange={(e) => e.target.value && saveSettings({ milestone: { ...settings.milestone, startDate: e.target.value } })} /></Field>
-            <Field label="Milestone target"><input type="date" value={settings.milestone.targetDate} onChange={(e) => e.target.value && saveSettings({ milestone: { ...settings.milestone, targetDate: e.target.value } })} /></Field>
+            <Field label="Goal start date"><input type="date" value={settings.milestone.startDate} onChange={(e) => e.target.value && saveSettings({ milestone: { ...settings.milestone, startDate: e.target.value } })} /></Field>
+            <Field label="Goal target date"><input type="date" value={settings.milestone.targetDate} onChange={(e) => e.target.value && saveSettings({ milestone: { ...settings.milestone, targetDate: e.target.value } })} /></Field>
           </div>
-          <NumberSetting label="Target bodyweight (kg)" value={settings.targetWeightKg} min={30} onSave={(n) => saveSettings({ targetWeightKg: n })} />
+          <NumberSetting label="Goal body weight (kg)" value={settings.targetWeightKg} min={30} onSave={(n) => saveSettings({ targetWeightKg: n })} />
         </Panel>
       </Section>
 
       <Section title="Equipment">
         <span id="s-equipment" />
         <Panel>
-          <p className="mb-2 text-sm text-mute">Skills that need rings or a pole stay inactive until you confirm access.</p>
+          <p className="mb-2 text-sm text-mute">Skills that need rings or a pole stay switched off until you say you have them.</p>
           {(Object.keys(EQUIPMENT_LABELS) as Equipment[]).map((k) => {
             const v = settings.equipment[k];
             return (
@@ -136,7 +136,7 @@ export function SettingsScreen({ section }: { section?: string }) {
         </Panel>
       </Section>
 
-      <Section title="Weekly schedule">
+      <Section title="Your week">
         <Panel>
           {DAYS.map((d) => (
             <div key={d} className="mb-2 flex items-center gap-3">
@@ -155,14 +155,14 @@ export function SettingsScreen({ section }: { section?: string }) {
         </Panel>
       </Section>
 
-      <Section title="Session templates">
+      <Section title="Session plans">
         {data.templates.map((t) => <TemplateEditor key={t.id} template={t} />)}
       </Section>
 
-      <Section title="Skill criteria">
+      <Section title="Step targets">
         <span id="s-criteria" />
         <Panel>
-          <p className="mb-3 text-sm text-mute">Open a skill, tap a step, then "Edit criterion" to change targets, sets, cues or whether a rung is optional.</p>
+          <p className="mb-3 text-sm text-mute">Open a skill, tap a step, then "Change this step" to change its target, sets, tips, or whether the step can be skipped.</p>
           <ul className="grid grid-cols-2 gap-2">
             {data.skills.map((s) => (
               <li key={s.id}><a className="block rounded-xl bg-raised px-3 py-2.5 text-sm" href={href(`/skill/${s.id}`)}>{s.name}</a></li>
@@ -171,7 +171,7 @@ export function SettingsScreen({ section }: { section?: string }) {
         </Panel>
       </Section>
 
-      <Section title="Weekly habit targets">
+      <Section title="How often each week">
         <Panel>
           {data.habits.filter((h) => h.frequency === "weekly").map((h) => (
             <NumberSetting key={h.id} label={h.name} value={h.weeklyTarget ?? 1} min={1} onSave={(n) => db.habits.update(h.id, { weeklyTarget: Math.round(n) })} />
@@ -203,7 +203,7 @@ function TemplateEditor({ template }: { template: SessionTemplate }) {
     <Panel className="mb-2">
       <button className="flex min-h-11 w-full items-center justify-between text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className="font-600">{template.name}</span>
-        <span className="text-sm text-mute">{open ? "Close" : `Edit ${items.length} items`}</span>
+        <span className="text-sm text-mute">{open ? "Close" : `Edit ${items.length} exercises`}</span>
       </button>
       {open && (
         <div className="mt-3">
@@ -213,14 +213,14 @@ function TemplateEditor({ template }: { template: SessionTemplate }) {
               <li key={`${i}-${it.exercise}`} className="rounded-xl bg-raised p-3">
                 <div className="mb-2 grid grid-cols-[1fr_7rem] gap-2">
                   <input aria-label="Exercise" defaultValue={it.exercise} onBlur={(e) => save(items.map((x, k) => (k === i ? { ...x, exercise: e.target.value } : x)))} />
-                  <input aria-label="Prescription" defaultValue={it.prescription} placeholder="3 x 10" onBlur={(e) => save(items.map((x, k) => (k === i ? { ...x, prescription: e.target.value } : x)))} />
+                  <input aria-label="Plan, like 3 sets of 10" defaultValue={it.prescription} placeholder="3 sets of 10" onBlur={(e) => save(items.map((x, k) => (k === i ? { ...x, prescription: e.target.value } : x)))} />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <select aria-label="Block" value={it.block} onChange={(e) => save(items.map((x, k) => (k === i ? { ...x, block: e.target.value as TemplateItem["block"] } : x)))}>
-                    {BLOCKS.map((b) => <option key={b}>{b}</option>)}
+                  <select aria-label="Part of the session" value={it.block} onChange={(e) => save(items.map((x, k) => (k === i ? { ...x, block: e.target.value as TemplateItem["block"] } : x)))}>
+                    {BLOCKS.map((b) => <option key={b} value={b}>{b === "Mobility" ? "Stretching" : b}</option>)}
                   </select>
                   <select
-                    aria-label="Tracks as"
+                    aria-label="How it's logged"
                     value={it.stepId ?? ""}
                     onChange={(e) => {
                       const v = e.target.value;
@@ -232,11 +232,11 @@ function TemplateEditor({ template }: { template: SessionTemplate }) {
                       void save(items.map((x, k) => (k === i ? { ...x, ...patch } : x)));
                     }}
                   >
-                    <option value="">Checkbox only</option>
-                    <option value="free:reps">Own exercise (reps)</option>
-                    <option value="free:hold">Own exercise (hold)</option>
+                    <option value="">Just tick it off</option>
+                    <option value="free:reps">Your own exercise (count reps)</option>
+                    <option value="free:hold">Your own exercise (time a hold)</option>
                     {it.stepId?.startsWith("free:") && <option value={it.stepId}>{stepLabel(data, it.stepId)} (own)</option>}
-                    {steps.map((s) => <option key={s.id} value={s.id}>{s.id} {s.name}</option>)}
+                    {steps.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
                 </div>
                 <div className="mt-1 flex justify-end gap-1">
@@ -247,7 +247,7 @@ function TemplateEditor({ template }: { template: SessionTemplate }) {
               </li>
             ))}
           </ul>
-          <Button className="mt-3 w-full" onClick={() => save([...items, { block: "Strength", exercise: "New exercise", prescription: "" }])}>Add item</Button>
+          <Button className="mt-3 w-full" onClick={() => save([...items, { block: "Strength", exercise: "New exercise", prescription: "" }])}>Add exercise</Button>
         </div>
       )}
     </Panel>
@@ -308,13 +308,13 @@ function DataSection() {
             try {
               setPendingImport(JSON.parse(await f.text()));
             } catch {
-              setMsg({ ok: false, text: "That file isn't valid JSON. Choose a backup exported from this app." });
+              setMsg({ ok: false, text: "That file isn't a backup from this app. Choose a file you exported with Export backup." });
             }
           }}
         />
         {msg && <p className={cx("mt-2 text-sm", msg.ok ? "text-sage" : "text-coral")} role="status">{msg.text}</p>}
         <div className="mt-5 space-y-2 border-t border-line pt-4">
-          <Button className="w-full" onClick={() => setConfirmLibrary(true)}>Restore default skill library</Button>
+          <Button className="w-full" onClick={() => setConfirmLibrary(true)}>Put back the built-in skills and steps</Button>
           <Button variant="danger" className="w-full" onClick={() => setConfirmReset(true)}>Reset everything</Button>
         </div>
       </Panel>
@@ -322,7 +322,7 @@ function DataSection() {
       <ConfirmSheet
         open={pendingImport !== null}
         title="Replace all data with this backup?"
-        body="Everything on this device (sessions, weigh-ins, settings, edited criteria) is replaced by the backup's contents."
+        body="Everything on this device (sessions, weigh-ins, settings and any step targets you changed) is replaced by what's in the backup."
         confirm="Import backup"
         danger
         onCancel={() => setPendingImport(null)}
@@ -339,9 +339,9 @@ function DataSection() {
       />
       <ConfirmSheet
         open={confirmLibrary}
-        title="Restore default skill library?"
-        body="Criteria, cues and steps go back to the built-in defaults. Your sessions, statuses and which skills are active are kept."
-        confirm="Restore defaults"
+        title="Put back the built-in skills and steps?"
+        body="Step targets, tips and steps go back to how the app came. Your sessions, your progress and which skills you're training are kept."
+        confirm="Put them back"
         onCancel={() => setConfirmLibrary(false)}
         onConfirm={async () => {
           setConfirmLibrary(false);
@@ -352,7 +352,7 @@ function DataSection() {
               return c ? { ...s, active: c.active, priority: c.priority, activatedOn: c.activatedOn } : s;
             }),
           );
-          setMsg({ ok: true, text: "Default skill library restored." });
+          setMsg({ ok: true, text: "Built-in skills and steps put back." });
         }}
       />
       <ConfirmSheet

@@ -38,7 +38,7 @@ export function FormGuideScreen() {
               <li key={st.id}>
                 <a href={href(`/skill/${skill.id}/${st.id}`)} className="block h-full rounded-2xl bg-surface p-2">
                   <FormFigure stepId={st.id} label={st.name} className="h-36" />
-                  <span className="mt-1 block px-1 text-xs text-mute">Step {i + 1}{st.optional ? ", optional" : ""}</span>
+                  <span className="mt-1 block px-1 text-xs text-mute">Step {i + 1}{st.optional ? ", can skip" : ""}</span>
                   <span className="block px-1 text-sm font-600 leading-tight">{st.name}</span>
                   <span className="mt-0.5 line-clamp-2 block px-1 text-xs text-mute">{STEP_PLAIN[st.id]?.look}</span>
                 </a>

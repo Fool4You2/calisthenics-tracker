@@ -29,19 +29,19 @@ export function doseHints(
       const hints: string[] = [];
       let tooSoon = false;
       if (skill.kind === "technique") {
-        hints.push("Daily, short and low-fatigue: 1-10 min beats one long weekly session.");
+        hints.push("A little every day: 1-10 minutes, stopping before you get tired, beats one long session a week.");
       } else if (skill.kind === "strength") {
-        hints.push("Train hard and first in the session, 2-3 times a week, 24-48 h apart.");
+        hints.push("Do it first in your session, when you're fresh, 2-3 times a week with a day or two of rest between.");
         if (hoursSinceLast !== undefined && hoursSinceLast >= 0 && hoursSinceLast < MIN_REST_HOURS) {
           tooSoon = true;
-          const ago = hoursSinceLast < 1 ? "less than an hour" : `${Math.round(hoursSinceLast)} h`;
-          hints.push(`Trained ${ago} ago: give it 24-48 h before going hard again.`);
+          const ago = hoursSinceLast < 1 ? "less than an hour" : `${Math.round(hoursSinceLast)} hours`;
+          hints.push(`Trained ${ago} ago: give it a day or two before going hard again.`);
         }
       } else if (skill.kind === "mixed") {
-        hints.push("Practise technique often; leave 24-48 h after hard strength efforts.");
+        hints.push("Practise the movement often, but leave a day or two after a hard, tiring session.");
       }
       if (skill.id === "HS" && !isPassed(progress["HS6"])) {
-        hints.push("Early handstand: about 70% wall drills, 30% freestanding attempts. Daily short dose plus 2-3 harder sessions a week.");
+        hints.push("For now, do about 7 goes at the wall for every 3 without it. A few minutes every day, plus 2-3 longer sessions a week.");
       }
       const h: DoseHint = { skillId: skill.id, hints, tooSoon };
       if (hoursSinceLast !== undefined) h.hoursSinceLast = hoursSinceLast;

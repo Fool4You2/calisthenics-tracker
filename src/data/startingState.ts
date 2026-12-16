@@ -16,7 +16,7 @@ export const STARTING_STATE = {
     HS1: { status: "unknown" },
     HS2: { status: "unknown" },
   } as Record<string, Omit<Override, "stepId">>,
-  milestone: { id: "HSU5", label: "Full-range wall HSPU", targetDate: "2027-07-31", confirmWithUser: true },
+  milestone: { id: "HSU5", label: "Wall handstand push-ups, all the way down", targetDate: "2027-07-31", confirmWithUser: true },
   schedule: {
     Mon: "gym_upper", Tue: "cal_day1", Wed: "gym_legs", Thu: "cal_day2",
     Fri: "gym_upper_arms", Sat: "rest", Sun: "rest",

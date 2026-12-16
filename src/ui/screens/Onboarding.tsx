@@ -50,7 +50,7 @@ export function OnboardingScreen() {
   const n = (s: string) => (s.trim() === "" ? undefined : Number(s.replace(",", ".")));
   const inferred: { stepId: string; why: string }[] = [];
   if ((n(nums.wallHs) ?? 0) >= 30) inferred.push({ stepId: "HSU2", why: "a 30-second wall handstand" });
-  if ((n(nums.pullUps) ?? 0) >= 12) inferred.push({ stepId: "OAP1", why: "12 strict pull-ups" });
+  if ((n(nums.pullUps) ?? 0) >= 12) inferred.push({ stepId: "OAP1", why: "12 pull-ups in a row" });
   if ((n(nums.pullUps) ?? 0) >= 10 && (n(nums.dips) ?? 0) >= 10) inferred.push({ stepId: "MU1", why: "10+ pull-ups and dips" });
   const inferredNew = inferred.filter((x) => !isPassed(progress[x.stepId]));
 
@@ -84,7 +84,7 @@ export function OnboardingScreen() {
     const bw = n(nums.bodyweight);
     if (bw && bw !== data.bodyweightKg) await logBodyweight(bw);
     await saveProfile({ pullUpMax: n(nums.pullUps), dipMax: n(nums.dips), wallHandstandS: n(nums.wallHs), plancheLeanS: n(nums.lean) });
-    const milestone = hspu === "freestanding" ? { ...settings.milestone, id: "HSU8", label: "Freestanding HSPU" } : { ...settings.milestone, id: "HSU5", label: "Full-range wall HSPU" };
+    const milestone = hspu === "freestanding" ? { ...settings.milestone, id: "HSU8", label: "Handstand push-up with no wall" } : { ...settings.milestone, id: "HSU5", label: "Wall handstand push-ups, all the way down" };
     await saveSettings({ equipment, hspuMeaning: hspu, milestone, schedule, focusSkillId: focusId, onboarded: true });
     navigate("/");
   };
@@ -105,9 +105,9 @@ export function OnboardingScreen() {
       {i === 0 && (
         <div className="space-y-3 text-chalk/90">
           <p className="num text-3xl font-600 leading-tight text-chalk">Handstand push-up by the end of July. One-arm handstand after that.</p>
-          <p>This app tracks every skill ladder you're climbing, tells you what to train next, checks readiness for harder skills, and warns you when you take on too much.</p>
-          <p>Setup takes about three minutes. You'll answer a few yes-or-no questions about what you can do, and the app works out where to start. It's pre-filled from what you've said so far: crow 10-15 s, elbow lever 15-20 s, L-sit 10 s, dips 12/10/8.</p>
-          <p className="text-sm text-mute">Training guidance only, not medical advice. Pain flags lead to conservative step-back suggestions; sharp pain means stop and see a doctor or physio.</p>
+          <p>Each skill is a list of steps, from easiest to hardest. This app keeps track of where you are on each one, tells you what to train next, tells you when you're ready for something harder, and warns you if you take on too much at once.</p>
+          <p>Setup takes about three minutes. You'll answer a few yes-or-no questions about what you can do, and the app works out where to start. It's already filled in from what you've said so far: crow 10-15 seconds, elbow lever 15-20 seconds, L-sit 10 seconds, and dips of 12, then 10, then 8.</p>
+          <p className="text-sm text-mute">Training guidance only, not medical advice. If you log pain, the app suggests going back to an easier step. Sharp pain means stop and see a doctor or physiotherapist.</p>
         </div>
       )}
 
@@ -132,7 +132,7 @@ export function OnboardingScreen() {
 
       {i === 2 && (
         <div className="space-y-2">
-          <p className="mb-2">Your near-term goal is a handstand push-up by about the end of July 2027. Which kind?</p>
+          <p className="mb-2">Your next big goal is a handstand push-up by about the end of July 2027. Which kind?</p>
           {([
             ["wall", "Against a wall", "3-5 in a row with your feet on the wall, lowering until your head lightly touches the floor. Realistic in about 8 months."],
             ["freestanding", "With no wall", "Balancing on your own. This can take years for many people; the wall version comes first anyway."],
@@ -149,11 +149,11 @@ export function OnboardingScreen() {
       {i === 3 && (
         <Panel>
           <p className="mb-4 text-sm text-mute">Your best today, from memory is fine. Leave anything you haven't tried blank.</p>
-          <Field label="Bodyweight (kg)"><input inputMode="decimal" value={nums.bodyweight} onChange={(e) => setNums({ ...nums, bodyweight: e.target.value })} /></Field>
-          <Field label="Most pull-ups in one go" hint="Start hanging with straight arms, chin over the bar, no swinging or kicking.">
+          <Field label="Your body weight (kg)"><input inputMode="decimal" value={nums.bodyweight} onChange={(e) => setNums({ ...nums, bodyweight: e.target.value })} /></Field>
+          <Field label="Most pull-ups in one go" hint="Start hanging with straight arms and pull until your chin is over the bar, with no swinging or kicking.">
             <input inputMode="numeric" value={nums.pullUps} placeholder="Not tested" onChange={(e) => setNums({ ...nums, pullUps: e.target.value })} />
           </Field>
-          <Field label="Most dips in one go" hint="On parallel bars, lowering until your upper arms are level with the floor.">
+          <Field label="Most dips in one go" hint="Holding yourself up on two bars, lower until your upper arms are level with the floor, then push back up.">
             <input inputMode="numeric" value={nums.dips} placeholder="Not tested" onChange={(e) => setNums({ ...nums, dips: e.target.value })} />
           </Field>
           <Field label="Longest handstand against a wall, in seconds" hint="Belly facing the wall, arms straight.">
@@ -191,7 +191,7 @@ export function OnboardingScreen() {
                   <div className="mb-2">
                     <span className="flex items-baseline justify-between gap-2">
                       <span className="font-600">{s.name}</span>
-                      <span className="shrink-0 text-xs text-mute">{s.kind === "strength" ? "Strength" : s.kind === "technique" ? "Balance and skill" : "Strength and skill"}</span>
+                      <span className="shrink-0 text-xs text-mute">{s.kind === "strength" ? "Strength" : s.kind === "technique" ? "Balance and skill" : "Balance and strength"}</span>
                     </span>
                     <span className="block text-sm text-mute">{SKILL_PLAIN[s.id]}</span>
                   </div>
@@ -265,7 +265,7 @@ export function OnboardingScreen() {
 
       {i === 6 && (
         <Panel>
-          <p className="mb-3 text-sm text-mute">What you do each day. Your two calisthenics sessions sit between gym days; change them if your week has moved.</p>
+          <p className="mb-3 text-sm text-mute">What you do each day. Your two bodyweight sessions sit between gym days; change them if your week has moved.</p>
           {DAYS.map((d) => (
             <div key={d} className="mb-2 flex items-center gap-3">
               <span className="num w-10 text-lg font-600">{d}</span>
@@ -299,7 +299,7 @@ function LevelCard({ skill, level, checked, onFind }: { skill: Skill; level: str
       <Ladder steps={steps} levelIdx={idx} compact />
       <p className="mt-2 text-sm">
         {idx >= 0 ? <>You can do <span className="font-600">{lowerFirst(steps[idx].name)}</span>.</> : "Starting from the first step."}
-        {next ? <span className="text-mute"> Next: {lowerFirst(next.name)}.</span> : <span className="text-sage"> Top of the ladder.</span>}
+        {next ? <span className="text-mute"> Next: {lowerFirst(next.name)}.</span> : <span className="text-sage"> That's the last step.</span>}
       </p>
       <Button variant={checked ? "quiet" : "primary"} className="mt-3 w-full" onClick={onFind}>{checked ? "Check again" : "Find my level"}</Button>
     </li>

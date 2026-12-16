@@ -123,8 +123,18 @@ export function metricOf(data: Pick<AppData, "stepById" | "entries" | "templates
   );
 }
 
+/** Everyday names for own exercises from the built-in session plans. Their ids stay the same, so history still lines up. */
+const FREE_NAMES: Record<string, string> = {
+  "Scapular pull-ups": "Shoulder pulls on the bar",
+  "Dead hang": "Hang from the bar",
+  "Australian rows": "Rows under a low bar",
+  "Dragon flag negatives": "Dragon flag, slow lowering",
+  "Parallette dips": "Dips on parallettes",
+  "Face pulls": "Face pulls (cable)",
+};
+
 /** Display name for a step id, including free exercises ("free:Pull-ups"). */
 export function stepLabel(data: Pick<AppData, "stepById">, stepId: string): string {
-  if (stepId.startsWith("free:")) return stepId.slice(5);
+  if (stepId.startsWith("free:")) return FREE_NAMES[stepId.slice(5)] ?? stepId.slice(5);
   return data.stepById.get(stepId)?.name ?? stepId;
 }

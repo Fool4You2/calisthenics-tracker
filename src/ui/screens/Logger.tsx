@@ -127,21 +127,21 @@ function StartView({ onStart }: { onStart: (tpl?: string) => void }) {
   const todays = settings.schedule[dayKeyOf(today)];
   return (
     <Page title="Log a session">
-      <Section title="From a template">
+      <Section title="From a session plan">
         <div className="space-y-2">
           {templates.map((t) => (
             <button key={t.id} onClick={() => onStart(t.id)} className={cx("block w-full rounded-2xl p-4 text-left", t.id === todays ? "bg-amber text-bg" : "bg-surface")}>
               <span className="num block text-2xl font-600">{t.name}</span>
               <span className={cx("text-sm", t.id === todays ? "text-bg/80" : "text-mute")}>
-                {t.id === todays ? "Scheduled today. " : ""}
-                {t.duration}, {t.items.length} items
+                {t.id === todays ? "Planned for today. " : ""}
+                {t.duration}, {t.items.length} exercises
               </span>
             </button>
           ))}
         </div>
       </Section>
-      <Button size="lg" className="w-full" onClick={() => onStart()}>Start a free session</Button>
-      <p className="mt-3 text-sm text-mute">A free session starts empty. Add any skill step or your own exercise.</p>
+      <Button size="lg" className="w-full" onClick={() => onStart()}>Start an empty session</Button>
+      <p className="mt-3 text-sm text-mute">Starts with nothing in it. Add any step from your skills, or your own exercise.</p>
     </Page>
   );
 }
@@ -211,10 +211,10 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
             localStorage.setItem("calis.leadIn", String(n));
           }}
         >
-          3 s lead-in
+          3-second countdown
         </Toggle>
       </div>
-      {draft.deload && <p className="mb-4 text-sm text-steel">Easy week: hold targets are halved and weighted work is skipped. These sessions don't count toward levelling up.</p>}
+      {draft.deload && <p className="mb-4 text-sm text-steel">Easy week: hold targets are halved and weighted work is skipped. These sessions don't count toward moving up a step.</p>}
 
       <ul className="space-y-2">
         {draft.items.map((item) => (
@@ -279,7 +279,7 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
 }
 
 const JOINTS: Joint[] = ["wrist", "elbow", "shoulder", "other"];
-const PAIN_TEXT = ["None", "Mild", "Clear", "Sharp"];
+const PAIN_TEXT = ["None", "Slight", "Moderate", "Sharp"];
 
 function ExerciseItem({
   item, open, deload, leadIn, onToggle, onChange, onSet, onRemove,
@@ -323,8 +323,8 @@ function ExerciseItem({
             {item.label}
           </span>
           <span className="block text-sm text-mute">
-            {step ? `Target ${fmtTarget(step, target)}` : item.prescription || "Free exercise"}
-            {item.prescription && step ? `. Plan ${item.prescription}` : ""}
+            {step ? `Aim: ${fmtTarget(step, target)}` : item.prescription || "Your own exercise"}
+            {item.prescription && step ? `. Today's plan: ${item.prescription}` : ""}
           </span>
         </span>
         {item.sets.length > 0 && <span className="num rounded-lg bg-raised px-2 py-1 text-lg font-600">{item.sets.length}</span>}
@@ -379,12 +379,12 @@ function ExerciseItem({
           )}
           {metric === "check" && (
             <div className="grid grid-cols-2 gap-2">
-              <Button variant="primary" size="lg" onClick={() => add(1, true)}>Met cleanly</Button>
+              <Button variant="primary" size="lg" onClick={() => add(1, true)}>Done, good form</Button>
               <Button size="lg" onClick={() => add(0, false)}>Not yet</Button>
             </div>
           )}
           {weighted && metric !== "check" && (
-            <Field label="Added load (kg)" hint={step?.minAddedPctBW && data.bodyweightKg ? `Target +${step.minAddedPctBW}% = ${((step.minAddedPctBW / 100) * data.bodyweightKg).toFixed(1)} kg at ${data.bodyweightKg} kg` : undefined}>
+            <Field label="Extra weight (kg)" hint={step?.minAddedPctBW && data.bodyweightKg ? `Aim for ${((step.minAddedPctBW / 100) * data.bodyweightKg).toFixed(1)} kg extra: ${step.minAddedPctBW}% of your ${data.bodyweightKg} kg` : undefined}>
               <input inputMode="decimal" value={kg} onChange={(e) => setKg(e.target.value)} placeholder="0" className="mt-3" />
             </Field>
           )}
@@ -396,12 +396,12 @@ function ExerciseItem({
                   <button
                     className={cx("num min-h-11 px-3 text-lg font-600", !s.clean && "text-mute line-through")}
                     onClick={() => onChange((i) => ({ ...i, sets: i.sets.map((x, k) => (k === idx ? { ...x, clean: !x.clean } : x)) }))}
-                    aria-label={`Set ${idx + 1}: ${fmtValue(metric, s.value)}, ${s.clean ? "clean" : "not clean"}. Tap to toggle clean form.`}
+                    aria-label={`Set ${idx + 1}: ${fmtValue(metric, s.value)}, ${s.clean ? "good form" : "form broke"}. Tap to change.`}
                   >
                     {s.side && <span className="mr-1 text-sm text-mute">{s.side}</span>}
                     {metric === "check" ? (s.value ? "Met" : "No") : s.value}
                     {s.addedKg ? <span className="text-sm text-mute"> +{s.addedKg}kg</span> : null}
-                    {s.assisted && <span className="text-sm text-mute"> a</span>}
+                    {s.assisted && <span className="text-sm text-mute"> (help)</span>}
                   </button>
                   <button className="min-h-11 px-2 text-mute" aria-label={`Remove set ${idx + 1}`} onClick={() => onChange((i) => ({ ...i, sets: i.sets.filter((_, k) => k !== idx) }))}>
                     ×
@@ -410,7 +410,7 @@ function ExerciseItem({
               ))}
             </ol>
           )}
-          {item.sets.length > 0 && <p className="mt-1 text-xs text-mute">Tap a set to flip clean form.</p>}
+          {item.sets.length > 0 && <p className="mt-1 text-xs text-mute">Tap a set to switch it between good form and form broke.</p>}
 
           <div className="mt-4 border-t border-line pt-3">
             <Toggle on={painOpen} onChange={setPainOpen} tone="coral">Pain or discomfort</Toggle>
@@ -435,7 +435,7 @@ function ExerciseItem({
                   </div>
                 ))}
                 {item.pain.some((x) => x.level === 3) && <p className="text-sm text-coral">Sharp pain: stop this exercise now. Don't train through sharp pain.</p>}
-                <p className="text-xs text-mute">Not medical advice. Pain flags drive conservative step-back suggestions only.</p>
+                <p className="text-xs text-mute">Not medical advice. If you log pain, the app only suggests going back to easier steps.</p>
               </div>
             )}
           </div>
@@ -456,25 +456,24 @@ function Picker({ onPick, onClose }: { onPick: (i: DraftItem) => void; onClose: 
     [data],
   );
   const all = data.skills.flatMap((s) => s.steps);
-  const results = q.trim() ? all.filter((s) => `${s.id} ${s.name}`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 20) : suggestions;
+  const results = q.trim() ? all.filter((s) => `${s.id} ${s.name} ${STEP_PLAIN[s.id]?.look ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 20) : suggestions;
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label="Add exercise" className="pb-safe max-h-[85vh] w-full max-w-[480px] overflow-y-auto rounded-t-3xl bg-surface p-5" onClick={(e) => e.stopPropagation()}>
         <h2 className="num mb-3 text-2xl font-700">Add exercise</h2>
-        <input autoFocus placeholder="Search steps, e.g. tuck or HS4" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search steps" />
-        <p className="mb-1 mt-4 text-sm text-mute">{q.trim() ? "Matching steps" : "Next up on your active skills"}</p>
+        <input autoFocus placeholder="Search moves, e.g. tuck or wall" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search moves" />
+        <p className="mb-1 mt-4 text-sm text-mute">{q.trim() ? "Matching moves" : "Next steps on the skills you're training"}</p>
         <ul className="mb-5 divide-y divide-line">
           {results.map((s) => (
             <li key={s.id}>
               <button className="flex min-h-12 w-full items-center gap-2 py-2 text-left" onClick={() => onPick(itemForStep(data, s.id))}>
-                <span className="num w-12 text-mute">{s.id}</span>
                 <span className="flex-1">{s.name}</span>
                 <span className="text-xs text-mute">{data.skillById.get(s.skillId)?.name}</span>
               </button>
             </li>
           ))}
-          {!results.length && <li className="py-2 text-mute">No steps match.</li>}
+          {!results.length && <li className="py-2 text-mute">No moves match.</li>}
         </ul>
         <Panel className="bg-raised">
           <p className="mb-2 font-600">Your own exercise</p>
@@ -514,7 +513,7 @@ function SummaryView({ summary, onClose }: { summary: Summary; onClose: () => vo
                     <p className="num text-3xl font-700 leading-tight">{step.name}</p>
                     {next && (
                       <p className="mt-2 text-sm">
-                        <span className="text-mute">Unlocked next: </span>
+                        <span className="text-mute">Next step: </span>
                         <a className="font-600 underline" href={`#/skill/${next.skillId}/${next.id}`}>{next.name}</a>
                         <span className="block text-mute">{STEP_PLAIN[next.id]?.look}</span>
                       </p>

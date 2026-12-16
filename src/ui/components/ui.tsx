@@ -20,11 +20,14 @@ export function fmtValue(metric: Metric | undefined, v: number): string {
 
 export function fmtTarget(step: Step, target = step.target): string {
   if (step.metric === "check") return "Checklist done";
-  const unit = isHoldMetric(step.metric) ? `${target} s` : `${target} reps`;
-  const sets = step.sets && step.sets > 1 ? `${step.sets} x ` : "";
+  const hold = isHoldMetric(step.metric);
+  const sets = step.sets && step.sets > 1 ? step.sets : 0;
+  const amount = hold
+    ? sets ? `${sets} holds of ${target} s` : `${target} s hold`
+    : sets ? `${sets} sets of ${target}` : `${target} rep${target === 1 ? "" : "s"}`;
   const side = isSideMetric(step.metric) ? " each side" : "";
-  const weighted = step.minAddedPctBW ? ` at +${step.minAddedPctBW}% bodyweight` : "";
-  return `${sets}${unit}${side}${weighted}`;
+  const weighted = step.minAddedPctBW ? `, with ${step.minAddedPctBW}% of your body weight added` : "";
+  return `${amount}${side}${weighted}`;
 }
 
 /** Drop the spec's source codes like "(T8)" from text shown to the user. */

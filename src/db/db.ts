@@ -4,6 +4,7 @@ import { GATES, HABITS, SKILLS } from "../data/skills";
 import { defaultSettings, STARTING_STATE, startingOverrides } from "../data/startingState";
 import { TEMPLATES } from "../data/templates";
 import { toDay } from "../engine/dates";
+import { refreshWording } from "./wording";
 import type {
   BodyEntry, Entry, Gate, Habit, HabitLog, Override, Profile, SessionTemplate, Settings, Skill,
 } from "../engine/types";
@@ -53,10 +54,13 @@ export async function setKV<T>(key: string, value: T, d: TrackerDB = db): Promis
   await d.kv.put({ key, value });
 }
 
-/** Seed the library and apply Appendix A on first launch. Idempotent. */
+/** Seed the library and apply Appendix A on first launch; later launches refresh the built-in wording. Idempotent. */
 export async function ensureSeeded(d: TrackerDB = db, today = toDay(new Date())): Promise<void> {
   await d.transaction("rw", d.tables, async () => {
-    if (await d.kv.get(KV_SETTINGS)) return;
+    if (await d.kv.get(KV_SETTINGS)) {
+      await refreshWording(d);
+      return;
+    }
     await d.skills.bulkPut(structuredClone(SKILLS));
     await d.templates.bulkPut(structuredClone(TEMPLATES));
     await d.gates.bulkPut(structuredClone(GATES));

@@ -12,12 +12,12 @@ export function plainTarget(step: Step, bodyweightKg?: number, target = step.tar
   if (step.metric === "hold_s" || step.metric === "hold_s_each_side") {
     text = `Hold it for ${target} second${target === 1 ? "" : "s"}${sets ? `, ${sets} times` : ""}${side}`;
   } else {
-    text = sets ? `${sets} sets of ${target}${side}` : target === 1 ? `1 clean rep${side}` : `${target} in a row${side}`;
+    text = sets ? `${sets} sets of ${target}${side}` : target === 1 ? `1 good-form rep${side}` : `${target} in a row${side}`;
   }
   if (step.minAddedPctBW) {
     text += bodyweightKg
       ? ` with at least ${Math.ceil(((bodyweightKg * step.minAddedPctBW) / 100) * 2) / 2} kg extra`
-      : ` with extra weight of ${step.minAddedPctBW}% of your bodyweight`;
+      : ` with extra weight of ${step.minAddedPctBW}% of your body weight`;
   }
   return text;
 }

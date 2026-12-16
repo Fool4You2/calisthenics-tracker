@@ -13,7 +13,7 @@ export function hasEquipment(skill: Skill, eq: Partial<Record<Equipment, boolean
   return !skill.requiresEquipment?.length || skill.requiresEquipment.some((e) => eq[e] === true);
 }
 
-const KIND_TEXT = { technique: "Technique", strength: "Strength", mixed: "Technique + strength", habit: "Habit" };
+const KIND_TEXT = { technique: "Balance and skill", strength: "Strength", mixed: "Balance and strength", habit: "Habit" };
 
 /** The last thing typed, so coming back from a skill keeps the search. */
 let lastQuery = "";
@@ -32,7 +32,7 @@ function SkillCard({ skill, found = [] }: { skill: Skill; found?: Step[] }) {
         </div>
         <p className="mb-3 text-sm text-mute">
           {KIND_TEXT[skill.kind]}
-          {skill.straightArm && ", straight-arm"}
+          {skill.straightArm && ", straight arms"}
           {skill.optionalSkill && ", optional"}
         </p>
         <Bar value={done} label={`${skill.name} progress`} tone={done === 1 ? "sage" : "amber"} />
@@ -48,7 +48,7 @@ function SkillCard({ skill, found = [] }: { skill: Skill; found?: Step[] }) {
         </p>
         {missingEq && (
           <p className="mt-2 text-sm text-coral">
-            Needs {skill.requiresEquipment!.map((e) => EQUIPMENT_LABELS[e].toLowerCase()).join(" or ")}. Confirm access in Settings to activate.
+            Needs {skill.requiresEquipment!.map((e) => EQUIPMENT_LABELS[e].toLowerCase()).join(" or ")}. If you have one, tick it in Settings to start this skill.
           </p>
         )}
       </a>

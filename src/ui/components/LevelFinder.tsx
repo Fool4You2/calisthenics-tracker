@@ -88,7 +88,7 @@ export function LevelFinder({ skill, initialLevel, bodyweightKg, onDone, onCance
                 <p className="mt-2 text-sm text-mute">Target: {plainTarget(next, bodyweightKg)}</p>
               </div>
             ) : (
-              <p className="mt-5 rounded-2xl bg-sage/15 p-4 text-sage ring-1 ring-sage/50">You've reached the top of this ladder. It'll be kept up with lighter training.</p>
+              <p className="mt-5 rounded-2xl bg-sage/15 p-4 text-sage ring-1 ring-sage/50">You can already do the last step. You'll keep it up with lighter training.</p>
             )}
             <div className="mt-auto grid grid-cols-2 gap-2 pt-8 pb-4">
               <Button size="lg" onClick={restart}>Start over</Button>

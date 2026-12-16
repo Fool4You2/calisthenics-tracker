@@ -33,7 +33,7 @@ export function TodayScreen() {
       {!settings.onboarded && (
         <Panel className="mb-5 border border-amber/40">
           <p className="font-600">Finish setting up</p>
-          <p className="mb-3 text-sm text-mute">Confirm your current levels, equipment and what "handstand push-up" means to you. It takes about two minutes.</p>
+          <p className="mb-3 text-sm text-mute">Tell the app what you can already do, what equipment you have, and which handstand push-up you're aiming for. It takes about two minutes.</p>
           <LinkButton to="/onboarding" variant="primary">Start setup</LinkButton>
         </Panel>
       )}
@@ -44,7 +44,7 @@ export function TodayScreen() {
             <WarningCard
               key={w.id}
               w={w}
-              extra={w.stepIds?.length ? <p className="mt-1 text-xs text-mute">Involved: {w.stepIds.map((id) => stepLabel(data, id)).join(", ")}</p> : null}
+              extra={w.stepIds?.length ? <p className="mt-1 text-xs text-mute">Moves involved: {w.stepIds.map((id) => stepLabel(data, id)).join(", ")}</p> : null}
             />
           ))}
           {data.regressions.map((r) => (
@@ -68,7 +68,7 @@ export function TodayScreen() {
           {template ? (
             <>
               <p className="mb-3 text-sm text-mute">
-                {template.duration}. {template.items.filter((i) => i.stepId).length} logged exercises.
+                {template.duration}. {template.items.filter((i) => i.stepId).length} exercises to log.
                 {deload.isDeload && " Easy week: hold targets are halved so you can recover."}
               </p>
               <LinkButton to={`/log?template=${template.id}`} variant="primary" className="w-full !min-h-14 text-lg">
@@ -78,7 +78,7 @@ export function TodayScreen() {
           ) : (
             <>
               <p className="mb-3 text-sm text-mute">
-                {scheduled?.startsWith("gym") ? "Gym lifts are tracked in your notes app. Your daily handstand dose still counts." : "No calisthenics session scheduled."}
+                {scheduled?.startsWith("gym") ? "Gym lifts are tracked in your notes app. Your daily handstand practice still counts." : "No bodyweight session planned today."}
               </p>
               <LinkButton to="/log" className="w-full">Log a free session</LinkButton>
             </>
@@ -86,7 +86,7 @@ export function TodayScreen() {
         </Panel>
       </Section>
 
-      <Section title="Daily habits">
+      <Section title="Every day">
         <div className="space-y-2">
           {habits.filter((h) => h.frequency === "daily").sort((a, b) => (a.id === "PREP2" ? -1 : b.id === "PREP2" ? 1 : 0)).map((h) => {
             const done = doneToday.has(h.id);
@@ -125,7 +125,7 @@ export function TodayScreen() {
         </div>
       </Section>
 
-      <Section title="Next up" aside={`${active.length} active skills`}>
+      <Section title="Next up" aside={`${active.length} skills in training`}>
         <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-surface">
           {active.map((skill) => {
             const step = nextUp(skill, progress);
@@ -155,7 +155,7 @@ export function TodayScreen() {
                       {p?.best === 0 && step.metric !== "check" && STEP_PLAIN[step.id] && <span className="mt-1 block text-xs text-mute">{STEP_PLAIN[step.id].look}</span>}
                     </>
                   ) : (
-                    <span className="block font-600 text-sage">Top of the ladder reached</span>
+                    <span className="block font-600 text-sage">Every step done</span>
                   )}
                   {dose?.tooSoon && <span className="mt-1 block text-xs text-amber">{dose.hints[dose.hints.length - 1]}</span>}
                 </a>

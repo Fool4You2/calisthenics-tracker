@@ -8,10 +8,10 @@ import { href } from "../router";
 
 /** HSPU roadmap (spec §4). Default [D] phases; step ids mark what "done" means for each. */
 const PHASES = [
-  { months: [0, 2], goal: "Freestanding handstand 20-30 s with a wall as backup", detail: "Daily short balance practice on a chest-to-wall base.", steps: ["HS2", "HS3", "HS4", "HS5"] },
-  { months: [2, 4], goal: "Freestanding 45-60 s; wall HSPU negatives start", detail: "Negatives with a 5 s descent.", steps: ["HS6", "HSU1", "HSU2"] },
-  { months: [4, 6], goal: "Full-range wall negatives (6-8 s), partial presses", detail: "Remove one mat at a time.", steps: ["HSU3", "HSU4"] },
-  { months: [6, 8], goal: "Wall HSPU 3-5 reps; low-volume freestanding attempts", detail: "Milestone.", steps: ["HSU5"] },
+  { months: [0, 2], goal: "A 20-30 second handstand without a wall, with the wall there in case", detail: "A few minutes of balance practice every day, building on the chest-to-wall handstand.", steps: ["HS2", "HS3", "HS4", "HS5"] },
+  { months: [2, 4], goal: "45-60 seconds without a wall; start lowering slowly at the wall", detail: "Take 5 seconds to lower your head toward the floor.", steps: ["HS6", "HSU1", "HSU2"] },
+  { months: [4, 6], goal: "Lower all the way down at the wall (6-8 seconds); push back up part of the way", detail: "Take away one mat at a time.", steps: ["HSU3", "HSU4"] },
+  { months: [6, 8], goal: "3-5 wall handstand push-ups in a row; a few tries without the wall", detail: "Your goal.", steps: ["HSU5"] },
 ];
 
 function addMonths(day: string, n: number): string {
@@ -21,10 +21,10 @@ function addMonths(day: string, n: number): string {
 }
 
 const MEANING = {
-  wall: "full-range wall-supported reps",
-  freestanding: "freestanding reps",
-  both: "wall reps first, then freestanding",
-  unconfirmed: "full-range wall reps (default, not yet confirmed)",
+  wall: "against the wall, all the way down",
+  freestanding: "with no wall",
+  both: "against the wall first, then with no wall",
+  unconfirmed: "against the wall, all the way down (you haven't confirmed this yet)",
 };
 
 export function GoalsScreen() {
@@ -36,10 +36,10 @@ export function GoalsScreen() {
   const timePhase = PHASES.findIndex((p) => today < addMonths(ms.startDate, p.months[1]));
   const firstOpen = PHASES.findIndex((p) => !p.steps.every((s) => isPassed(progress[s])));
   const pace =
-    milestoneDone ? "Milestone reached" :
+    milestoneDone ? "Goal reached" :
     timePhase === -1 ? "Past the target date" :
     firstOpen === -1 || firstOpen > timePhase ? "Ahead of plan" :
-    firstOpen === timePhase ? "On track" : `Behind: still on phase ${firstOpen + 1}`;
+    firstOpen === timePhase ? "On track" : `Behind: still on stage ${firstOpen + 1}`;
 
   return (
     <Page title="Goals">
@@ -48,10 +48,9 @@ export function GoalsScreen() {
           <div className="mb-3 flex items-end justify-between gap-3">
             <div>
               <p className="font-600">
-                <span className="num mr-1.5 text-mute">{ms.id}</span>
                 {ms.label}
               </p>
-              <p className="text-sm text-mute">Meaning: {MEANING[settings.hspuMeaning]}</p>
+              <p className="text-sm text-mute">Done {MEANING[settings.hspuMeaning]}</p>
             </div>
             <div className="text-right">
               <p className={cx("num text-4xl font-700 leading-none", milestoneDone ? "text-sage" : "text-amber")}>{milestoneDone ? "Done" : Math.max(0, daysLeft)}</p>
@@ -61,7 +60,7 @@ export function GoalsScreen() {
           <p className={cx("mb-4 text-sm font-600", pace.startsWith("Behind") || pace.startsWith("Past") ? "text-coral" : "text-sage")}>{pace}</p>
           {settings.hspuMeaning === "unconfirmed" && (
             <p className="mb-4 rounded-xl bg-amber/10 p-3 text-sm">
-              Does "handstand push-up" mean wall reps, freestanding, or both? <a className="underline" href={href("/settings/goals")}>Confirm in Settings</a>. Freestanding HSPU can take years for many people.
+              Does "handstand push-up" mean against a wall, with no wall, or both? <a className="underline" href={href("/settings/goals")}>Choose in Settings</a>. Doing them with no wall can take many people years.
             </p>
           )}
           <ol className="space-y-3">
@@ -74,8 +73,8 @@ export function GoalsScreen() {
                 <li key={i} className={cx("rounded-xl p-3", now ? "bg-raised ring-1 ring-amber/50" : "bg-bg/40")}>
                   <div className="mb-1 flex items-baseline justify-between gap-2">
                     <span className="num text-lg font-600">
-                      Phase {i + 1}
-                      {done && <span className="ml-2 text-sm text-sage">complete</span>}
+                      Stage {i + 1}
+                      {done && <span className="ml-2 text-sm text-sage">done</span>}
                       {now && !done && <span className="ml-2 text-sm text-amber">now</span>}
                     </span>
                     <span className="text-xs text-mute">{fmtDate(from)} to {fmtDate(to)}</span>
@@ -88,7 +87,7 @@ export function GoalsScreen() {
                       return (
                         <li key={s}>
                           <a href={href(`/skill/${st?.skillId}/${s}`)} className="flex items-center gap-1.5 rounded-lg bg-surface px-2 py-1 text-xs">
-                            <span className="num">{s}</span>
+                            <span>{stepLabel(data, s)}</span>
                             {progress[s] && <StatusChip status={progress[s].status} skipped={progress[s].skipped} />}
                           </a>
                         </li>
@@ -104,11 +103,11 @@ export function GoalsScreen() {
 
       <Section title="One-arm handstand">
         <p className="text-sm text-chalk/90">
-          The ultimate goal. Handstand Factory puts a first straddle one-arm at 1.5-3 years for the average person, even with good preparation. Use the readiness gate below before starting one-arm training.
+          The big long-term goal. Coaches at Handstand Factory say a first one-arm handstand with legs wide takes most people 1.5-3 years, even with good preparation. Check the readiness list below before starting one-arm training.
         </p>
       </Section>
 
-      <Section title="Readiness gates" aside="They inform, never block">
+      <Section title="Ready for something harder?" aside="These advise; they never stop you">
         <div className="space-y-3">
           {data.gates.map((gate) => {
             const r = evaluateGate(gate, progress, (id) => stepLabel(data, id), data.gateManual);
@@ -131,13 +130,13 @@ export function GoalsScreen() {
                         <a href={href(`/skill/${data.stepById.get(c.stepId!)?.skillId}/${c.stepId}`)} className="flex min-h-11 items-center gap-3">
                           <Mark met={c.met} />
                           <span className={c.met ? "" : "text-chalk"}>{c.label}</span>
-                          {!c.met && <span className="ml-auto text-xs text-coral">missing</span>}
+                          {!c.met && <span className="ml-auto text-xs text-coral">not yet</span>}
                         </a>
                       ) : (
                         <label className="flex min-h-11 items-center gap-3">
                           <input type="checkbox" checked={c.met} onChange={(e) => setGateManual(manualKey(gate.id, c.label), e.target.checked)} />
                           <span>{c.label}</span>
-                          {!c.met && <span className="ml-auto text-xs text-coral">missing</span>}
+                          {!c.met && <span className="ml-auto text-xs text-coral">not yet</span>}
                         </label>
                       )}
                     </li>
@@ -145,7 +144,7 @@ export function GoalsScreen() {
                 </ul>
                 {r.recommended.length > 0 && (
                   <p className="mt-2 text-sm text-mute">
-                    Ideal, not counted:{" "}
+                    Nice to have as well:{" "}
                     {r.recommended.map((c, i) => (
                       <span key={c.label} className={c.met ? "text-sage" : ""}>{i > 0 && ", "}{c.label}</span>
                     ))}

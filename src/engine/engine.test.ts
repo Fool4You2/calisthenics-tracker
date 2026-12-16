@@ -297,7 +297,7 @@ describe("E8 regression", () => {
   });
   it("includes the listed regression", () => {
     const e = ["2026-12-01", "2026-12-03", "2026-12-05"].map((d) => hold("HS2", d, [10], false));
-    expect(regressionSuggestions(SKILLS, e)[0].regression).toMatch(/lower the angle/i);
+    expect(regressionSuggestions(SKILLS, e)[0].regression).toMatch(/part of the way up/i);
   });
   it("one clean session in the last 3 clears it", () => {
     const e = [hold("PL3", "2026-12-01", [5], false), hold("PL3", "2026-12-03", [5], true), hold("PL3", "2026-12-05", [5], false)];
@@ -309,8 +309,8 @@ describe("E9 dose hints", () => {
   const p = computeProgress(SKILLS, [], startingOverrides(), ctx);
   it("technique daily, strength 24-48 h apart, 70/30 for early handstand", () => {
     const h = doseHints(SKILLS, [], p, new Date("2026-12-15T10:00:00"));
-    expect(h.find((x) => x.skillId === "HS")!.hints.join(" ")).toMatch(/Daily.*70% wall/s);
-    expect(h.find((x) => x.skillId === "PL")!.hints[0]).toMatch(/24-48 h/);
+    expect(h.find((x) => x.skillId === "HS")!.hints.join(" ")).toMatch(/every day.*7 goes at the wall for every 3/s);
+    expect(h.find((x) => x.skillId === "PL")!.hints[0]).toMatch(/day or two of rest/);
     expect(h.some((x) => x.skillId === "FL")).toBe(false); // parked
   });
   it("flags strength skills trained under 24 h ago", () => {

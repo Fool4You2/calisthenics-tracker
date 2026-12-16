@@ -36,13 +36,13 @@ describe("plainTarget", () => {
   it("phrases reps", () => {
     expect(plainTarget(step({ metric: "reps", target: 6, sets: 3 }))).toBe("3 sets of 6");
     expect(plainTarget(step({ metric: "reps", target: 5 }))).toBe("5 in a row");
-    expect(plainTarget(step({ metric: "reps", target: 1 }))).toBe("1 clean rep");
+    expect(plainTarget(step({ metric: "reps", target: 1 }))).toBe("1 good-form rep");
     expect(plainTarget(step({ metric: "reps_each_side", target: 3, sets: 3 }))).toBe("3 sets of 3 on each side");
   });
   it("turns a bodyweight percentage into kilograms when bodyweight is known", () => {
     const s = step({ metric: "reps", target: 1, minAddedPctBW: 20 });
-    expect(plainTarget(s, 62)).toBe("1 clean rep with at least 12.5 kg extra");
-    expect(plainTarget(s)).toBe("1 clean rep with extra weight of 20% of your bodyweight");
+    expect(plainTarget(s, 62)).toBe("1 good-form rep with at least 12.5 kg extra");
+    expect(plainTarget(s)).toBe("1 good-form rep with extra weight of 20% of your body weight");
   });
   it("uses the plain test for checklist steps", () => {
     expect(plainTarget(step({ id: "MU1", metric: "check" }))).toBe(STEP_PLAIN.MU1.test);

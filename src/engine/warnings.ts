@@ -63,7 +63,7 @@ export function straightArmWarning(skills: Skill[], progress: Record<string, Ste
     rule: "E5b",
     level: "warn",
     title: "Several straight-arm skills moved up this week",
-    message: `${hits.map((s) => s.name).join(", ")} were all started or progressed this week. Tendons get stronger more slowly than muscles, so keep one of them at its current step for now. ${SLOWER}`,
+    message: `${hits.map((s) => s.name).join(", ")} were all started or progressed this week. The cords that join muscle to bone (tendons) get stronger more slowly than muscles, so keep one of them at its current step for now. ${SLOWER}`,
     skillIds: hits.map((s) => s.id),
   };
 }
@@ -187,7 +187,7 @@ export function painWarnings(entries: Entry[], today: string): Warning[] {
         rule: "E7",
         level: "stop",
         title: `Stop the skills that hurt your ${joint}`,
-        message: `${severe ? "Level 3 pain" : "Pain on 3 or more days"} in the last ${PAIN_WINDOW_DAYS} days. Stop the skills involved and see a doctor or physio before resuming. Never train through sharp pain. This is not medical advice.`,
+        message: `${severe ? "Sharp pain" : "Pain on 3 or more days"} in the last ${PAIN_WINDOW_DAYS} days. Stop the skills involved and see a doctor or physiotherapist before you start them again. Never train through sharp pain. This is not medical advice.`,
         stepIds,
       });
     } else if (hits.length >= 2) {

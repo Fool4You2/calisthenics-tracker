@@ -56,7 +56,7 @@ export function ProgressScreen({ stepId }: { stepId?: string }) {
   if (!entries.length && !habitLogs.length) {
     return (
       <Page title="Progress" back="/more">
-        <p className="text-mute">Log your first session and your bests, weekly volume and training calendar will show up here.</p>
+        <p className="text-mute">Log your first session, and your personal bests, how much you train each week and your training calendar will show up here.</p>
       </Page>
     );
   }
@@ -64,10 +64,10 @@ export function ProgressScreen({ stepId }: { stepId?: string }) {
   return (
     <Page title="Progress" back="/more">
       {selected && (
-        <Section title="Best per session">
+        <Section title="Your best in each session">
           <select value={selected} onChange={(e) => navigate(`/progress/${encodeURIComponent(e.target.value)}`)} aria-label="Choose exercise" className="mb-3">
             {loggedSteps.map((id) => (
-              <option key={id} value={id}>{id.startsWith("free:") ? stepLabel(data, id) : `${id} ${stepLabel(data, id)}`}</option>
+              <option key={id} value={id}>{stepLabel(data, id)}</option>
             ))}
           </select>
           <div className="h-48">
@@ -84,7 +84,7 @@ export function ProgressScreen({ stepId }: { stepId?: string }) {
         </Section>
       )}
 
-      <Section title="Weekly sets per skill">
+      <Section title="Sets each week, per skill">
         <div className="h-52">
           <ResponsiveContainer>
             <BarChart data={volume} margin={{ left: -20, right: 8, top: 8 }}>
@@ -108,7 +108,7 @@ export function ProgressScreen({ stepId }: { stepId?: string }) {
         </ul>
       </Section>
 
-      <Section title="Consistency" aside="Last 12 weeks">
+      <Section title="How often you train" aside="Last 12 weeks">
         <div className="grid grid-flow-col grid-rows-7 gap-1" role="img" aria-label={`Trained on ${days.filter((d) => trained.has(d)).length} of the last 84 days`}>
           {days.map((d) => {
             const t = trained.has(d);
@@ -128,7 +128,7 @@ export function ProgressScreen({ stepId }: { stepId?: string }) {
         </p>
       </Section>
 
-      <Section title="Personal records">
+      <Section title="Personal bests">
         <ul className="divide-y divide-line rounded-2xl bg-surface">
           {records.map((r) => (
             <li key={r.id}>
