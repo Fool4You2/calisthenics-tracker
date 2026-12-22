@@ -3,17 +3,14 @@ import { EQUIPMENT_LABELS } from "../../data/skills";
 import { searchSkills } from "../../engine/ladder";
 import { isPassed, nextUp, skillCompletion } from "../../engine/progress";
 import type { Equipment, Skill, Step } from "../../engine/types";
-import { Bar, cx, Page, PriorityTag, Toggle } from "../components/ui";
+import { SKILL_PLAIN } from "../../data/plain";
+import { Bar, cx, Page, PriorityTag, Section, Toggle } from "../components/ui";
 import { useApp } from "../data";
 import { href } from "../router";
-
-type Filter = "active" | "parked" | "all";
 
 export function hasEquipment(skill: Skill, eq: Partial<Record<Equipment, boolean | null>>): boolean {
   return !skill.requiresEquipment?.length || skill.requiresEquipment.some((e) => eq[e] === true);
 }
-
-const KIND_TEXT = { technique: "Balance and skill", strength: "Strength", mixed: "Balance and strength", habit: "Habit" };
 
 /** The last thing typed, so coming back from a skill keeps the search. */
 let lastQuery = "";
@@ -31,9 +28,7 @@ function SkillCard({ skill, found = [] }: { skill: Skill; found?: Step[] }) {
           <PriorityTag priority={skill.priority} />
         </div>
         <p className="mb-3 text-sm text-mute">
-          {KIND_TEXT[skill.kind]}
-          {skill.straightArm && ", straight arms"}
-          {skill.optionalSkill && ", optional"}
+          {SKILL_PLAIN[skill.id]}
         </p>
         <Bar value={done} label={`${skill.name} progress`} tone={done === 1 ? "sage" : "amber"} />
         <p className="mt-2 text-sm">
@@ -78,7 +73,6 @@ function SkillCard({ skill, found = [] }: { skill: Skill; found?: Step[] }) {
 
 export function SkillsScreen() {
   const { skills, settings } = useApp();
-  const [filter, setFilter] = useState<Filter>("active");
   const [usableOnly, setUsableOnly] = useState(false);
   const [query, setQueryState] = useState(lastQuery);
   const setQuery = (q: string) => {
@@ -89,14 +83,18 @@ export function SkillsScreen() {
   const hits = useMemo(() => (searching ? searchSkills(skills, query) : []), [skills, query, searching]);
 
   const shown = skills.filter((s) => {
-    if (filter === "active" && !s.active) return false;
-    if (filter === "parked" && s.active) return false;
     if (usableOnly && !hasEquipment(s, settings.equipment)) return false;
     return true;
   });
+  const groups = [
+    { title: "Your main skill", list: shown.filter((s) => s.priority === "focus") },
+    { title: "The basics", note: "Everything else is built on these.", list: shown.filter((s) => s.basic && s.priority !== "focus") },
+    { title: "Also training", list: shown.filter((s) => !s.basic && s.active && s.priority !== "focus") },
+    { title: "More skills to try", note: "Not in your workouts yet. Open one to see its steps or start it.", list: shown.filter((s) => !s.basic && !s.active) },
+  ].filter((g) => g.list.length);
 
   return (
-    <Page title="Skills">
+    <Page title="Skills" help="skills">
       <div className="relative mb-3">
         <label htmlFor="skill-search" className="sr-only">Find a skill or move</label>
         <input
@@ -142,19 +140,17 @@ export function SkillsScreen() {
       ) : (
         <>
           <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter skills">
-            {(["active", "parked", "all"] as Filter[]).map((f) => (
-              <Toggle key={f} on={filter === f} onChange={() => setFilter(f)}>
-                {f === "active" ? "Training" : f === "parked" ? "On hold" : "All"}
-              </Toggle>
-            ))}
             <Toggle on={usableOnly} onChange={setUsableOnly}>My equipment only</Toggle>
           </div>
-          <ul className="space-y-2">
-            {shown.map((skill) => (
-              <SkillCard key={skill.id} skill={skill} />
-            ))}
-          </ul>
-          {!shown.length && <p className="mt-6 text-center text-mute">No skills match these filters.</p>}
+          {groups.map((g) => (
+            <Section key={g.title} title={g.title}>
+              {g.note && <p className="-mt-1 mb-2 text-sm text-mute">{g.note}</p>}
+              <ul className="space-y-2">
+                {g.list.map((skill) => <SkillCard key={skill.id} skill={skill} />)}
+              </ul>
+            </Section>
+          ))}
+          {!shown.length && <p className="mt-6 text-center text-mute">No skills match your equipment.</p>}
         </>
       )}
     </Page>

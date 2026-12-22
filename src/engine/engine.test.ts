@@ -6,7 +6,7 @@ import { kgToGoal, latestBodyweight, pctOfBodyweight, progressToTarget, sevenDay
 import { addDays, daysBetween, weekStart } from "./dates";
 import { doseHints } from "./dose";
 import { evaluateGate, manualKey } from "./gates";
-import { computeProgress, entryMeetsTarget, nextUp, skillCompletion } from "./progress";
+import { computeProgress, entryMeetsTarget, isPassed, nextUp, skillCompletion } from "./progress";
 import type { Entry, Override, Skill, Step } from "./types";
 import {
   capWarning, deloadInfo, deloadTarget, painWarnings, regressionSuggestions,
@@ -23,8 +23,11 @@ const someTraining: Override[] = [
   { stepId: "CP2", status: "in_progress", best: 10 },
   { stepId: "HS1", status: "unknown" },
   { stepId: "HS2", status: "unknown" },
+  { stepId: "PU5", status: "achieved" },
 ];
-const clone = (): Skill[] => structuredClone(SKILLS);
+/** The library with three strength skills in training: planche, handstand push-up and L-sit. */
+const clone = (): Skill[] =>
+  structuredClone(SKILLS).map((s) => (["PL", "HSU", "CP", "AB"].includes(s.id) ? { ...s, active: true, priority: "secondary" as const } : s));
 const step = (id: string): Step => SKILLS.flatMap((s) => s.steps).find((s) => s.id === id)!;
 const hold = (stepId: string, date: string, values: number[], clean = true, extra: Partial<Entry> = {}): Entry => ({
   stepId, date: `${date}T10:00:00`, sets: values.map((value) => ({ value, clean })), ...extra,
@@ -52,7 +55,7 @@ describe("seed data integrity", () => {
     expect(listed).toEqual(SKILLS.map((s) => s.id).sort());
     for (const s of SKILLS) expect(s.active).toBe(STARTING_STATE.activeSkills.includes(s.id));
   });
-  it("seeds with exactly the cap of 3 active strength skills", () => {
+  it("starts everyone inside the limit of 3 strength skills, not counting the basics", () => {
     expect(capWarning(SKILLS, 3)).toBeNull();
   });
 });
@@ -130,10 +133,10 @@ describe("E2 availability", () => {
     expect(p.PL2.status).toBe("locked");
   });
   it("optional steps never block later steps", () => {
-    const overrides: Override[] = ["PL1", "PL2", "PL3", "PL4"].map((stepId) => ({ stepId, status: "achieved" }));
+    const overrides: Override[] = ["FL1", "FL2", "FL3"].map((stepId) => ({ stepId, status: "achieved" }));
     const p = computeProgress(SKILLS, [], overrides, ctx);
-    expect(p.PL4b.status).toBe("available");
-    expect(p.PL5.status).toBe("available");
+    expect(p.FL3b.status).toBe("available");
+    expect(p.FL4.status).toBe("available");
   });
   it("skipped rungs unlock the next one (T8)", () => {
     const p = computeProgress(SKILLS, [], [{ stepId: "FL1", status: "achieved" }, { stepId: "FL2", skipped: true }], ctx);
@@ -156,16 +159,30 @@ describe("E3 next up", () => {
     const by = (id: string) => SKILLS.find((s) => s.id === id)!;
     expect(nextUp(by("AB"), p)?.id).toBe("AB1");
     expect(nextUp(by("CP"), p)?.id).toBe("CP2");
-    expect(nextUp(by("HS"), p)?.id).toBe("HS1");
+    expect(nextUp(by("HS"), p)?.id).toBe("HS0b"); // working on the crow already covers HS0
     expect(nextUp(by("PL"), p)?.id).toBe("PL1");
   });
   it("skips optional steps", () => {
-    const overrides: Override[] = ["PL1", "PL2", "PL3", "PL4"].map((stepId) => ({ stepId, status: "achieved" }));
-    expect(nextUp(SKILLS.find((s) => s.id === "PL")!, computeProgress(SKILLS, [], overrides, ctx))?.id).toBe("PL5");
+    const overrides: Override[] = ["FL1", "FL2", "FL3"].map((stepId) => ({ stepId, status: "achieved" }));
+    expect(nextUp(SKILLS.find((s) => s.id === "FL")!, computeProgress(SKILLS, [], overrides, ctx))?.id).toBe("FL4");
+  });
+  it("counts the small steps under a harder one as done", () => {
+    const p = computeProgress(SKILLS, [], [{ stepId: "OAP1", status: "achieved" }], ctx);
+    for (const id of ["PB1", "PB5", "PB7"]) expect(isPassed(p[id]), id).toBe(true);
+    expect(isPassed(p.PU1)).toBe(false);
+    // Skipping a step says nothing about being able to do the ones under it.
+    expect(isPassed(computeProgress(SKILLS, [], [{ stepId: "OAP1", skipped: true }], ctx).PB1)).toBe(false);
+  });
+  it("doesn't send someone back to an in-between step they are already past", () => {
+    const p = computeProgress(SKILLS, [hold("HSU5", "2026-12-15", [2])], [], ctx);
+    expect(isPassed(p.HSU4b)).toBe(true);
+    expect(isPassed(p.HSU1)).toBe(false);
+    // One try at something hard doesn't prove the basics.
+    expect(isPassed(computeProgress(SKILLS, [hold("PU6", "2026-12-15", [2])], [], ctx).PU5)).toBe(false);
   });
   it("completion counts non-optional steps", () => {
     const p = computeProgress(SKILLS, [], someTraining, ctx);
-    expect(skillCompletion(SKILLS.find((s) => s.id === "CP")!, p)).toBeCloseTo(1 / 6);
+    expect(skillCompletion(SKILLS.find((s) => s.id === "CP")!, p)).toBeCloseTo(3 / 8);
   });
 });
 
@@ -218,9 +235,9 @@ describe("E5 overload", () => {
       hold("AB2", "2026-12-15", [10, 10, 10]), hold("AB2", "2026-12-16", [10, 10, 10]),
     ];
     const p = computeProgress(SKILLS, e, someTraining, ctx);
-    expect(straightArmWarning(SKILLS, p, today)?.skillIds?.sort()).toEqual(["AB", "PL"]);
+    expect(straightArmWarning(clone(), p, today)?.skillIds?.sort()).toEqual(["AB", "PL"]);
     const onlyOne = computeProgress(SKILLS, e.slice(0, 2), someTraining, ctx);
-    expect(straightArmWarning(SKILLS, onlyOne, today)).toBeNull();
+    expect(straightArmWarning(clone(), onlyOne, today)).toBeNull();
   });
   it("counts a straight-arm skill activated this week as newly started", () => {
     const skills = clone();
@@ -317,16 +334,16 @@ describe("E8 regression", () => {
 describe("E9 dose hints", () => {
   const p = computeProgress(SKILLS, [], someTraining, ctx);
   it("technique daily, strength 24-48 h apart, 70/30 for early handstand", () => {
-    const h = doseHints(SKILLS, [], p, new Date("2026-12-15T10:00:00"));
+    const h = doseHints(clone(), [], p, new Date("2026-12-15T10:00:00"));
     expect(h.find((x) => x.skillId === "HS")!.hints.join(" ")).toMatch(/every day.*7 goes at the wall for every 3/s);
     expect(h.find((x) => x.skillId === "PL")!.hints[0]).toMatch(/day or two of rest/);
     expect(h.some((x) => x.skillId === "FL")).toBe(false); // parked
   });
   it("flags strength skills trained under 24 h ago", () => {
     const e = [hold("PL1", "2026-12-14", [10])];
-    const h = doseHints(SKILLS, e, p, new Date("2026-12-14T20:00:00"));
+    const h = doseHints(clone(), e, p, new Date("2026-12-14T20:00:00"));
     expect(h.find((x) => x.skillId === "PL")!.tooSoon).toBe(true);
-    const later = doseHints(SKILLS, e, p, new Date("2026-12-15T12:00:00"));
+    const later = doseHints(clone(), e, p, new Date("2026-12-15T12:00:00"));
     expect(later.find((x) => x.skillId === "PL")!.tooSoon).toBe(false);
   });
 });

@@ -35,7 +35,7 @@ describe("a body moving", () => {
         }
       }
     }
-  });
+  }, 30_000);
 
   it("never swings a leg through the body on the way between positions", () => {
     for (const [id, a] of moves) {

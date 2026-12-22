@@ -790,7 +790,8 @@ export function FormViewer({ stepId, label, compact }: { stepId: string; label: 
         </button>
       </div>
       {anim.note && turned && <p className="mt-2 text-xs text-mute">{anim.note}</p>}
-      <div className="mt-2">
+      {/* During a workout the muscles only get in the way of the instructions. */}
+      {!compact && <div className="mt-2">
         <p className="mb-1.5 text-xs text-mute">
           {focus ? MUSCLE_INFO[focus].where : `Bright: doing most of the work. Pale: helping. Tap one to see just that one${spinnable ? ", or drag the drawing to turn it" : ""}.`}
         </p>
@@ -818,7 +819,7 @@ export function FormViewer({ stepId, label, compact }: { stepId: string; label: 
             </div>
           ) : null,
         )}
-      </div>
+      </div>}
     </div>
   );
 }

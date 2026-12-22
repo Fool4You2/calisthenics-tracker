@@ -1,0 +1,336 @@
+// Builds a session for one person: from their goal, level, equipment, log, pain and chosen level of effort.
+import type { Around } from "./dayChoice";
+import { addDays, daysBetween, toDay } from "./dates";
+import { entryMeetsTarget, isPassed, nextUp, previousStep } from "./progress";
+import type { DayKey, Dose, EndGoal, Entry, Equipment, Intensity, Joint, Settings, Skill, Step, StepProgress } from "./types";
+import { PAIN_WINDOW_DAYS, regressionSuggestions } from "./warnings";
+import { isEachSide, isHold } from "./progress";
+import { workload, type Workload } from "./workload";
+
+/** Schedule value for a day whose session the app builds. */
+export const AUTO = "auto";
+
+export type Slot = "balance" | "push" | "pull" | "legs" | "core";
+export const SLOTS: Slot[] = ["balance", "push", "pull", "legs", "core"];
+
+const SLOT_SKILLS: Record<Slot, string[]> = {
+  balance: ["HS", "AB", "PR", "OA"],
+  push: ["PU", "DP", "HSU", "OPU", "PL"],
+  pull: ["PB", "MU", "FL", "BL", "OAP"],
+  legs: ["SQ", "PS"],
+  core: ["CO", "CP", "HFL"],
+};
+export const slotOf = (skillId: string): Slot => SLOTS.find((s) => SLOT_SKILLS[s].includes(skillId)) ?? "core";
+/** What fills a slot when the person's own skills don't. Nobody gets handstands they didn't ask for. */
+const FALLBACK: Record<Slot, string[]> = {
+  balance: [], push: ["PU"], pull: ["PB"], legs: ["SQ"], core: ["CO"],
+};
+const STRENGTH: Slot[] = ["push", "pull", "legs"];
+/** Slots left out while a joint has had sharp or lasting pain. */
+const PAIN_SLOTS: Record<Joint, Slot[]> = { wrist: ["balance", "push"], elbow: ["push", "pull", "balance"], shoulder: ["push", "pull", "balance"], other: [] };
+
+export interface SessionInput {
+  skills: Skill[];
+  progress: Record<string, StepProgress>;
+  entries: Entry[];
+  settings: Pick<Settings, "endGoal" | "focusSkillId" | "equipment" | "restTimerSec">;
+  intensity: Intensity;
+  today: string;
+  easyWeek?: boolean;
+  bodyweightKg?: number;
+  /** The other workouts around today, for people who also train another way. */
+  around?: Around;
+}
+
+export type Why = "goal" | "focus" | "training" | "balance" | "stepBack" | "swap" | "noEquipment" | "makesUp";
+
+export interface SessionItem extends Workload {
+  slot: Slot;
+  step: Step;
+  why: Why;
+  /** The step they can't do yet for lack of equipment. */
+  waitingFor?: Step;
+  /** One set less, because another workout trains these muscles the day before or after. */
+  eased?: "yesterday" | "tomorrow";
+}
+
+export interface Session {
+  items: SessionItem[];
+  minutes: number;
+  /** Trained hard yesterday, so push, pull and legs rest today. */
+  lightDay: boolean;
+  /** Joints with sharp or lasting pain that this session keeps the load off. */
+  resting: Joint[];
+  /** Muscle groups left out because another workout trained them yesterday. */
+  spared: Slot[];
+}
+
+/** The level for today: the one picked for the day, or the usual one. */
+export const intensityFor = (s: Pick<Settings, "intensity" | "dayIntensity">, today: string): Intensity =>
+  (s.dayIntensity?.day === today ? s.dayIntensity.level : s.intensity) ?? "medium";
+
+type Eq = Settings["equipment"];
+/** A wall is everywhere, so it counts unless the person said no. Everything else only counts once they've said yes. */
+const has = (eq: Eq, k: Equipment) => (k === "W" ? eq[k] !== false : eq[k] === true);
+export function canDo(step: Step, skill: Skill, eq: Eq): boolean {
+  const needs = step.needs ?? (step.skillId === "HFL" ? undefined : skill.requiresEquipment);
+  return !needs?.length || needs.some((k) => has(eq, k));
+}
+
+/** The steps to work on now to reach `stepId`: itself once it's unlocked, or whatever has to come first. */
+export function pathTo(stepId: string, stepById: Map<string, Step>, progress: Record<string, StepProgress>): Step[] {
+  const out: Step[] = [];
+  const seen = new Set<string>();
+  const visit = (id: string) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const step = stepById.get(id);
+    const p = progress[id];
+    if (!step || !p || isPassed(p)) return;
+    const missing = step.requires.filter((r) => stepById.get(r) && !stepById.get(r)!.optional && !isPassed(progress[r]));
+    if (!missing.length || p.status === "in_progress") out.push(step);
+    else missing.forEach(visit);
+  };
+  visit(stepId);
+  return out;
+}
+
+/** Every skill on the way to a goal that still has something to do. */
+export function skillsOnTheWay(goal: EndGoal | undefined, skills: Skill[], progress: Record<string, StepProgress>): string[] {
+  if (!goal || !("stepId" in goal)) return [];
+  const stepById = new Map(skills.flatMap((s) => s.steps).map((s) => [s.id, s]));
+  const found = new Set<string>();
+  const seen = new Set<string>();
+  const visit = (id: string) => {
+    const step = stepById.get(id);
+    if (!step || seen.has(id) || isPassed(progress[id])) return;
+    seen.add(id);
+    found.add(step.skillId);
+    step.requires.forEach(visit);
+  };
+  visit(goal.stepId);
+  return [...found];
+}
+
+/** Joints with sharp pain, or pain on three or more days, in the last two weeks. */
+function restingJoints(entries: Entry[], today: string): Joint[] {
+  const recent = entries.filter((e) => e.pain?.length && daysBetween(toDay(e.date), today) < PAIN_WINDOW_DAYS);
+  return (["wrist", "elbow", "shoulder", "other"] as Joint[]).filter((j) => {
+    const hits = recent.flatMap((e) => (e.pain ?? []).filter((p) => p.joint === j && p.level >= 2).map((p) => ({ day: toDay(e.date), level: p.level })));
+    return hits.some((h) => h.level === 3) || new Set(hits.map((h) => h.day)).size >= 3;
+  });
+}
+
+const seconds = (step: Step, d: Dose, rest: number) =>
+  d.sets * ((step.metric === "check" ? 60 : isHold(step) ? d.value + 5 : d.value * 3.5) * (isEachSide(step) ? 2 : 1) + rest);
+
+export function buildSession(input: SessionInput): Session {
+  const { skills, progress, entries, settings, intensity, today } = input;
+  const eq = settings.equipment;
+  const skillById = new Map(skills.map((s) => [s.id, s]));
+  const stepById = new Map(skills.flatMap((s) => s.steps).map((s) => [s.id, s]));
+  const doable = (s: Step) => canDo(s, skillById.get(s.skillId)!, eq);
+
+  const resting = restingJoints(entries, today);
+  const barred = new Set<Slot>(resting.flatMap((j) => PAIN_SLOTS[j]));
+  const recent = entries.filter((e) => daysBetween(toDay(e.date), today) < PAIN_WINDOW_DAYS);
+  const sharp = new Set(recent.filter((e) => e.pain?.some((p) => p.level === 3)).map((e) => stepById.get(e.stepId)?.skillId));
+  const struggling = new Set(regressionSuggestions(skills, entries).map((r) => r.stepId));
+
+  const yesterday = new Set(
+    entries.filter((e) => toDay(e.date) === addDays(today, -1)).map((e) => stepById.get(e.stepId)?.skillId).filter((id): id is string => !!id).map(slotOf),
+  );
+  const lightDay = STRENGTH.some((s) => yesterday.has(s));
+
+  /** The easier step the person swapped to last time, until they finish it in full or go back to the harder one themselves. */
+  const swappedTo = (step: Step): Step | undefined => {
+    const log = [...entries].sort((a, b) => a.date.localeCompare(b.date));
+    const at = log.map((e) => e.swappedFrom).lastIndexOf(step.id);
+    const easier = at >= 0 ? stepById.get(log[at].stepId) : undefined;
+    if (!easier || !doable(easier)) return;
+    const over = log.slice(at).some((e) => e.stepId === step.id
+      || (e.stepId === easier.id && e.feel !== "hard" && entryMeetsTarget(easier, e, { achieveAfterCleanSessions: 1, bodyweightKg: input.bodyweightKg })));
+    return over ? undefined : easier;
+  };
+
+  let picks: { step: Step; why: Why; slot: Slot; waitingFor?: Step }[] = [];
+  const add = (found: Step, why: Why) => {
+    let step = found;
+    const skill = skillById.get(step.skillId)!;
+    const slot = slotOf(skill.id);
+    if (sharp.has(skill.id) || barred.has(slot) || (lightDay && yesterday.has(slot) && STRENGTH.includes(slot))) return;
+    if (!doable(step)) {
+      // Can't go further without the equipment: keep the hardest step they can do ticking over.
+      const keep = skill.steps.filter((s) => isPassed(progress[s.id]) && !progress[s.id].skipped && s.metric !== "check" && doable(s)).at(-1);
+      if (!keep) return;
+      step = keep;
+      why = "noEquipment";
+    } else {
+      const latest = entries.filter((e) => e.stepId === step.id).sort((a, b) => b.date.localeCompare(a.date))[0];
+      const hurt = latest && daysBetween(toDay(latest.date), today) < PAIN_WINDOW_DAYS && latest.pain?.some((p) => p.level >= 2);
+      const easier = previousStep(skill, step);
+      if ((hurt || struggling.has(step.id)) && easier && doable(easier)) {
+        step = easier;
+        why = "stepBack";
+      } else {
+        const swap = swappedTo(step);
+        if (swap) [step, why] = [swap, "swap"];
+      }
+    }
+    if (!picks.some((p) => p.step.id === step.id)) picks.push({ step, why, slot, ...(why === "noEquipment" && { waitingFor: found }) });
+  };
+
+  /** What to do next on a skill, or on whatever it's waiting for. */
+  const nextOn = (skill: Skill): Step[] => {
+    const next = nextUp(skill, progress);
+    if (next) return [next];
+    const locked = skill.steps.find((s) => !s.optional && !isPassed(progress[s.id]));
+    return locked ? pathTo(locked.id, stepById, progress) : [];
+  };
+
+  if (settings.endGoal && "stepId" in settings.endGoal) pathTo(settings.endGoal.stepId, stepById, progress).forEach((s) => add(s, "goal"));
+  const focus = skillById.get(settings.focusSkillId);
+  if (focus?.active) nextOn(focus).forEach((s) => add(s, "focus"));
+  // Rotate the rest, so several skills of one kind take turns between sessions.
+  const done = new Set(entries.filter((e) => toDay(e.date) < today).map((e) => toDay(e.date))).size;
+  const others = skills.filter((s) => s.active && s.id !== focus?.id && s.priority !== "maintenance");
+  others.map((_, i) => others[(i + done) % others.length]).forEach((s) => nextOn(s).forEach((st) => add(st, "training")));
+  for (const slot of SLOTS) {
+    for (const id of FALLBACK[slot]) {
+      if (picks.some((p) => p.slot === slot)) break;
+      const skill = skillById.get(id);
+      const next = skill && nextOn(skill);
+      if (next?.length) next.filter((s) => slotOf(s.skillId) === slot).forEach((s) => add(s, "balance"));
+    }
+    // The basic ladder is finished: keep its last step going.
+    if (!picks.some((p) => p.slot === slot)) {
+      const top = FALLBACK[slot].flatMap((id) => skillById.get(id)?.steps ?? []).filter((s) => isPassed(progress[s.id]) && s.metric !== "check" && doable(s)).at(-1);
+      if (top) add(top, "balance");
+    }
+  }
+
+  // With other workouts in the week: leave out what they trained yesterday or already cover, unless it's for the goal,
+  // and make sure the muscles of the workout this day replaced still get theirs.
+  const around = input.around;
+  const spared: typeof picks = [];
+  if (around) {
+    const wanted = (p: (typeof picks)[number]) => p.why === "goal" || p.why === "focus";
+    for (const p of picks) if (around.replaced.includes(p.slot) && (p.why === "training" || p.why === "balance")) p.why = "makesUp";
+    const skip = (p: (typeof picks)[number]) => !wanted(p) && (around.yesterday.includes(p.slot) || (around.covered.includes(p.slot) && p.why === "balance"));
+    spared.push(...picks.filter(skip));
+    picks = picks.filter((p) => !skip(p));
+  }
+
+  // One move per slot first, goal moves first in each; then extras while there's room.
+  const size = { easy: 4, medium: 6, hard: 7 }[input.easyWeek ? "easy" : intensity];
+  const chosen: typeof picks = [];
+  const firsts = SLOTS.flatMap((slot) => picks.filter((p) => p.slot === slot).slice(0, 1));
+  const rank: Record<Why, number> = { goal: 0, stepBack: 1, swap: 1, makesUp: 1, focus: 1, training: 2, noEquipment: 2, balance: 2 };
+  const turn = (p: (typeof picks)[number]) => (SLOTS.indexOf(p.slot) + done) % SLOTS.length;
+  for (const p of [...firsts].sort((a, b) => rank[a.why] - rank[b.why] || turn(a) - turn(b))) if (chosen.length < size) chosen.push(p);
+  const perSlot = (slot: Slot) => chosen.filter((c) => c.slot === slot).length;
+  for (const p of picks) if (chosen.length < size && !chosen.includes(p) && perSlot(p.slot) < 2) chosen.push(p);
+  // Hard days without other skills to add get chair dips and the like.
+  if (intensity === "hard" && !input.easyWeek) {
+    for (const id of ["DP", "CP"]) {
+      if (chosen.length >= size) break;
+      const next = skillById.get(id) && nextOn(skillById.get(id)!)[0];
+      if (!next || around?.yesterday.includes(slotOf(next.skillId))) continue;
+      const before = picks.length;
+      add(next, "balance");
+      if (picks.length > before && perSlot(picks.at(-1)!.slot) < 2) chosen.push(picks.at(-1)!);
+    }
+  }
+
+  // The day after a hard session: a short one, with the muscles that worked yesterday left alone.
+  if (lightDay) {
+    for (const id of ["CO", "CP"]) {
+      const next = skillById.get(id) && nextOn(skillById.get(id)!).find((s) => slotOf(s.skillId) === "core");
+      if (!next || chosen.length >= 4) continue;
+      const before = picks.length;
+      add(next, "balance");
+      if (picks.length > before) chosen.push(picks.at(-1)!);
+    }
+  }
+
+  // Never less than three exercises, even if that means working something a second day, with less of it.
+  for (const p of spared) if (chosen.length < 3) chosen.push(p);
+
+  const items = chosen
+    .sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot) || rank[a.why] - rank[b.why])
+    .map((p): SessionItem => {
+      const w = workload(p.step, entries, { intensity, today, best: progress[p.step.id]?.best, easyWeek: input.easyWeek, bodyweightKg: input.bodyweightKg, keepUp: isPassed(progress[p.step.id]) });
+      const near = around?.yesterday.includes(p.slot) ? "yesterday" : around?.tomorrow.includes(p.slot) ? "tomorrow" : undefined;
+      // One set less, but never below what it takes to finish the step.
+      const least = w.value >= p.step.target ? Math.max(2, p.step.sets ?? 1) : 2;
+      if (!near || input.easyWeek || w.sets <= least) return { ...p, ...w };
+      return { ...p, ...w, sets: w.sets - 1, eased: near };
+    });
+  const work = items.reduce((sum, i) => sum + seconds(i.step, i, settings.restTimerSec), 0);
+  return { items, minutes: items.length ? Math.round((work / 60 + 10) / 5) * 5 : 0, lightDay, resting, spared: [...new Set(spared.filter((p) => around?.yesterday.includes(p.slot) && !chosen.includes(p)).map((p) => p.slot))] };
+}
+
+/** Steps someone can already do, going by a few numbers they know. */
+export function levelsFrom(n: { pushUps?: number; pullUps?: number; dips?: number; squats?: number; plankS?: number; wallHandstandS?: number; leanS?: number }): string[] {
+  const out: string[] = [];
+  const top = (value: number | undefined, table: [number, string][]) => {
+    const hit = table.filter(([min]) => (value ?? 0) >= min).at(-1);
+    if (hit) out.push(...table.slice(0, table.indexOf(hit) + 1).map(([, id]) => id));
+  };
+  // Lower steps are listed too, so each ladder has no gaps.
+  top(n.pushUps, [[1, "PU1"], [1, "PU2"], [1, "PU3"], [3, "PU4"], [8, "PU5"], [16, "PU6"]]);
+  top(n.pullUps, [[1, "PB1"], [1, "PB2"], [1, "PB3"], [1, "PB4"], [1, "PB5"], [5, "PB6"], [10, "PB7"], [12, "OAP1"]]);
+  top(n.dips, [[1, "DP1"], [1, "DP2"], [1, "DP3"], [3, "DP4"], [12, "DP5"]]);
+  top(n.squats, [[10, "SQ1"], [20, "SQ2"]]);
+  top(n.plankS, [[30, "CO1"], [45, "CO2"]]);
+  top(n.wallHandstandS, [[20, "HS0"], [20, "HS0b"], [30, "HS1"], [30, "HSU2"], [60, "HS2"]]);
+  top(n.leanS, [[20, "PL1"]]);
+  if ((n.pullUps ?? 0) >= 10 && (n.dips ?? 0) >= 10) out.push("MU1");
+  return out;
+}
+
+/** Which skills to train for a goal: the goal itself as the focus, what leads to it, and the basics. */
+export function trainingFor(goal: EndGoal | undefined, skills: Skill[], progress: Record<string, StepProgress>): { focus: string; training: string[] } {
+  const way = skillsOnTheWay(goal, skills, progress);
+  const focus = goal && "skillId" in goal ? goal.skillId : "";
+  const training = new Set([...way, "PU", "PB", "SQ", "CO"].filter((id) => id !== focus));
+  if (!focus) training.add("HS");
+  return { focus, training: [...training] };
+}
+
+/** Training days spread over the week, with rest between them where there's room. */
+export const DAY_SPREAD: Record<number, DayKey[]> = {
+  1: ["Wed"], 2: ["Mon", "Thu"], 3: ["Mon", "Wed", "Fri"], 4: ["Mon", "Tue", "Thu", "Sat"], 5: ["Mon", "Tue", "Wed", "Fri", "Sat"], 6: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], 7: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+};
+
+/** Why a move is in the session, in a few words. */
+export function whyText(item: Pick<SessionItem, "why" | "waitingFor" | "slot">, goal: string | undefined, equipment: Record<Equipment, string>): string {
+  switch (item.why) {
+    case "goal": return goal ? `On the way to your goal: ${goal}` : "On the way to your goal";
+    case "focus": return "Part of your main skill";
+    case "training": return "A skill you're training";
+    case "makesUp": return "Makes up for the workout this day replaced";
+    case "stepBack": return "One step easier for now, because the harder one hurt or your form broke";
+    case "swap": return "The easier one you picked. Finish it in full and the harder one comes back";
+    case "noEquipment": return `Keeps you strong until you have ${(item.waitingFor?.needs ?? []).map((e) => equipment[e].toLowerCase()).join(" or ") || "the equipment for the next step"}`;
+    case "balance": return { balance: "Keeps your balance sharp", push: "Keeps your pushing strong", pull: "Keeps your pulling strong", legs: "Keeps your legs strong", core: "Keeps your middle strong" }[item.slot];
+  }
+}
+
+export const SLOT_WORDS: Record<Slot, string> = { balance: "balance", push: "pushing muscles", pull: "pulling muscles", legs: "legs", core: "middle" };
+
+/** Why there's one set less, if there is. */
+export const easedText = (item: Pick<SessionItem, "eased" | "slot">): string | undefined =>
+  item.eased && `One set less, as your own workout ${item.eased === "yesterday" ? "trained" : "trains"} your ${SLOT_WORDS[item.slot]} ${item.eased}`;
+
+/** How today's amount compares with last time, or nothing on a first go. */
+export function changeText(item: Pick<SessionItem, "change" | "last" | "value">): string | undefined {
+  switch (item.change) {
+    case "up": return `Up from ${item.last} last time`;
+    case "down": return `Down from ${item.last}, so your form can catch up`;
+    case "same": return "Same as last time";
+    case "break": return "Eased off after your break";
+    case "easyWeek": return "Less than usual: it's your easy week";
+    default: return undefined;
+  }
+}

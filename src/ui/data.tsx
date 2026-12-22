@@ -5,10 +5,12 @@ import { SKILLS } from "../data/skills";
 import { db, KV_GATE_MANUAL, KV_PROFILE, KV_SETTINGS } from "../db/db";
 import { latestBodyweight } from "../engine/body";
 import { toDay } from "../engine/dates";
+import { aroundDay } from "../engine/dayChoice";
 import { doseHints, type DoseHint } from "../engine/dose";
 import { computeProgress } from "../engine/progress";
+import { buildSession, intensityFor, type Session } from "../engine/session";
 import type {
-  BodyEntry, Entry, Gate, Habit, HabitLog, Metric, Override, Profile, SessionTemplate, Settings, Skill, Step, StepProgress,
+  BodyEntry, Entry, Gate, Habit, HabitLog, Intensity, Metric, Override, Profile, SessionTemplate, Settings, Skill, Step, StepProgress,
 } from "../engine/types";
 import {
   capWarning, deloadInfo, deloadWarning, painWarnings, regressionSuggestions, straightArmWarning, tripleRaiseWarning,
@@ -36,6 +38,12 @@ export interface AppData {
   regressions: RegressionSuggestion[];
   dose: DoseHint[];
   today: string;
+  /** How hard today should be. */
+  intensity: Intensity;
+  /** Today's session, built for this person. */
+  session: Session;
+  /** The session for any other day (YYYY-MM-DD), going by what's logged so far. */
+  sessionFor: (day: string) => Session;
 }
 
 const SEED_ORDER = new Map(SKILLS.map((s, i) => [s.id, i]));
@@ -75,7 +83,16 @@ function useAppDataRaw(): AppData | undefined {
       deloadWarning(deload),
     ].filter((w): w is Warning => !!w);
     const activeIds = new Set(sortedSkills.filter((s) => s.active).flatMap((s) => s.steps.map((st) => st.id)));
+    const intensity = intensityFor(settings, today);
+    const sessionFor = (day: string) => buildSession({
+      skills: sortedSkills, progress, entries, settings, intensity: intensityFor(settings, day), today: day,
+      easyWeek: deloadInfo(settings, day).isDeload, bodyweightKg, around: aroundDay(settings, day),
+    });
+    const session = sessionFor(today);
     return {
+      intensity,
+      session,
+      sessionFor,
       skills: sortedSkills,
       entries: [...entries].sort((a, b) => a.date.localeCompare(b.date)),
       overrides,

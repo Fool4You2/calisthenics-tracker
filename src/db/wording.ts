@@ -4,7 +4,7 @@
 import { GATES, HABITS, SKILLS } from "../data/skills";
 import { TEMPLATES } from "../data/templates";
 import type { Gate, Habit, SessionTemplate, Skill, Step } from "../engine/types";
-import { OLD_WORDING } from "./oldWording";
+import { EARLIER_WORDING, OLD_WORDING } from "./oldWording";
 import { KV_GATE_MANUAL, type TrackerDB } from "./db";
 import { manualKey } from "../engine/gates";
 
@@ -19,7 +19,9 @@ export function fingerprint(s: string): string {
 
 /** The new text if `current` is still the old built-in text for `key`, otherwise undefined. */
 function fresh(key: string, current: string, next: string): string | undefined {
-  return current !== next && OLD_WORDING[key] === fingerprint(current) ? next : undefined;
+  if (current === next) return undefined;
+  const now = fingerprint(current);
+  return OLD_WORDING[key] === now || EARLIER_WORDING[key]?.includes(now) ? next : undefined;
 }
 
 export async function refreshWording(d: TrackerDB): Promise<void> {

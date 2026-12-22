@@ -8,12 +8,13 @@ import { levelUpStatus, plainTarget } from "../../engine/plain";
 import { isPassed } from "../../engine/progress";
 import type { Metric, Priority, Skill, Step } from "../../engine/types";
 import { deloadTarget, wouldExceedCap } from "../../engine/warnings";
-import { clearOverride, deleteEntry, setOverride, setSkillPriority, updateStep } from "../actions";
+import { clearOverride, deleteEntry, setLevel, setOverride, setSkillPriority, updateStep } from "../actions";
 import {
   Button, ConfirmSheet, cx, Field, fmtDate, fmtTarget, fmtValue, isHoldMetric, LinkButton, Page, Panel, Section, StatusChip, stripRefs,
 } from "../components/ui";
 import { mistakesFor, STARTING_EASIER } from "../../data/coach";
 import { FormViewer } from "../components/FormFigure";
+import { LevelFinder } from "../components/LevelFinder";
 import { stepLabel, useApp } from "../data";
 import { href } from "../router";
 import { hasEquipment } from "./Skills";
@@ -31,6 +32,7 @@ export function SkillDetailScreen({ skillId, stepId }: { skillId?: string; stepI
   const data = useApp();
   const skill = skillId ? data.skillById.get(skillId) : undefined;
   const [pending, setPending] = useState<Priority | null>(null);
+  const [finding, setFinding] = useState(false);
   if (!skill) return <Page title="Not found" back="/skills"><p className="text-mute">That skill no longer exists.</p></Page>;
 
   const eqOk = hasEquipment(skill, data.settings.equipment);
@@ -49,8 +51,21 @@ export function SkillDetailScreen({ skillId, stepId }: { skillId?: string; stepI
   };
 
   return (
-    <Page title={skill.name} back="/skills">
+    <Page title={skill.name} back="/skills" help="skill">
       {SKILL_PLAIN[skill.id] && <p className="-mt-1 mb-4 text-mute">{SKILL_PLAIN[skill.id]}</p>}
+      <Button className="mb-4 w-full" onClick={() => setFinding(true)}>Find my level</Button>
+      {finding && (
+        <LevelFinder
+          skill={skill}
+          initialLevel=""
+          bodyweightKg={data.bodyweightKg}
+          onCancel={() => setFinding(false)}
+          onDone={async (level) => {
+            setFinding(false);
+            await setLevel(skill, level, data.progress, data.overrides);
+          }}
+        />
+      )}
       <div className="mb-4 grid grid-cols-4 gap-1 rounded-xl bg-surface p-1" role="radiogroup" aria-label="Priority">
         {PRIORITIES.map(({ p, label }) => {
           const disabled = !eqOk && p !== "parked";

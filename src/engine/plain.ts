@@ -1,7 +1,7 @@
 // Plain-language phrasing and simple motivation stats. Pure functions.
 import { STEP_PLAIN } from "../data/plain";
 import { toDay, weekStart } from "./dates";
-import type { Step } from "./types";
+import type { Dose, Step } from "./types";
 
 /** A step's target in everyday words, e.g. "Hold it for 20 seconds, 3 times". */
 export function plainTarget(step: Step, bodyweightKg?: number, target = step.target): string {
@@ -20,6 +20,16 @@ export function plainTarget(step: Step, bodyweightKg?: number, target = step.tar
       : ` with extra weight of ${step.minAddedPctBW}% of your body weight`;
   }
   return text;
+}
+
+/** How much to do in one session, e.g. "3 sets of 7" or "2 holds of 10 seconds on each side". */
+export function doseText(step: Step, dose: Dose): string {
+  if (step.metric === "check") return plainTarget(step);
+  const { sets, value } = dose;
+  const side = step.metric.endsWith("each_side") ? " on each side" : "";
+  if (step.metric.startsWith("hold")) return `${sets === 1 ? "1 hold" : `${sets} holds`} of ${value} second${value === 1 ? "" : "s"}${side}`;
+  if (value === 1) return sets === 1 ? `1 good one${side}` : `1 at a time, ${sets} times${side}`;
+  return sets === 1 ? `${value} in a row${side}` : `${sets} sets of ${value}${side}`;
 }
 
 /** Current and goal weight in one line, leaving out whichever isn't set. */

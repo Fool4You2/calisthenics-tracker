@@ -1,7 +1,8 @@
 // All writes go through here.
-import { db, getKV, KV_GATE_MANUAL, KV_PROFILE, setKV, updateSettings } from "../db/db";
+import { db, getKV, KV_GATE_MANUAL, KV_PROFILE, KV_SETTINGS, setKV, updateSettings } from "../db/db";
 import { toDay } from "../engine/dates";
-import type { Entry, Override, Priority, Profile, Settings, Skill, Status, Step } from "../engine/types";
+import { trainingFor } from "../engine/session";
+import type { DayKey, EndGoal, Entry, Feel, Intensity, Override, Priority, Profile, Settings, Skill, Status, Step, StepProgress } from "../engine/types";
 
 export async function setSkillPriority(skill: Skill, priority: Priority, focusSkillId: string) {
   const active = priority !== "parked";
@@ -32,6 +33,17 @@ export async function setOverride(stepId: string, patch: { status?: Status | nul
   }
   if (!next.status && next.best === undefined && !next.skipped) await db.overrides.delete(stepId);
   else await db.overrides.put(next);
+}
+
+/** Everything up to `level` counts as done; anything above it that was only ticked by hand is cleared. */
+export async function setLevel(skill: Skill, level: string, progress: Record<string, StepProgress>, overrides: Override[]) {
+  const chosen = skill.steps.find((s) => s.id === level);
+  for (const st of skill.steps) {
+    if (st.optional) continue;
+    if (chosen && st.order <= chosen.order) {
+      if (progress[st.id]?.status !== "achieved" && progress[st.id]?.status !== "maintenance") await setOverride(st.id, { status: "achieved" });
+    } else if (overrides.find((o) => o.stepId === st.id)?.status === "achieved") await clearOverride(st.id);
+  }
 }
 
 export async function clearOverride(stepId: string) {
@@ -81,6 +93,34 @@ export async function deleteBodyEntry(id: number) {
 
 export async function saveEntries(entries: Entry[]) {
   await db.entries.bulkAdd(entries);
+}
+
+/** Save the goal and start training for it: the goal becomes the main skill, and what leads to it joins in. */
+export async function chooseGoal(goal: EndGoal, skills: Skill[], progress: Record<string, StepProgress>) {
+  await saveSettings({ endGoal: goal });
+  const t = trainingFor(goal, skills, progress);
+  const main = skills.find((s) => s.id === t.focus);
+  const cur = await getKV<Settings>(KV_SETTINGS);
+  if (main && main.priority !== "focus") await setSkillPriority(main, "focus", cur?.focusSkillId ?? "");
+  if (!main) return;
+  for (const id of t.training) {
+    const s = skills.find((x) => x.id === id);
+    if (s?.priority === "parked") await setSkillPriority(s, "secondary", main.id);
+  }
+}
+
+/** Hand every planned training day over to the app; gym and rest days stay as they are. */
+export async function buildMySessions(settings: Settings, planIds: string[]) {
+  const schedule = { ...settings.schedule };
+  for (const d of Object.keys(schedule) as DayKey[]) if (planIds.includes(schedule[d])) schedule[d] = "auto";
+  await saveSettings({ schedule });
+}
+
+export const setDayIntensity = (level: Intensity) => saveSettings({ dayIntensity: { day: toDay(new Date()), level } });
+
+/** Note how a finished session felt on everything logged in it. */
+export async function setFeel(workoutId: string, feel: Feel) {
+  await db.entries.where("workoutId").equals(workoutId).modify({ feel });
 }
 
 export async function deleteEntry(id: number) {

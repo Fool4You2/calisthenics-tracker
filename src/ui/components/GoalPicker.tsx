@@ -7,15 +7,19 @@ import { cx } from "./ui";
 
 const tile = (on: boolean) => cx("block w-full rounded-2xl p-4 text-left", on ? "bg-amber/15 ring-2 ring-amber" : "bg-surface");
 
+/** Goals someone new can expect to reach first, easiest first. */
+const FIRST_GOALS = ["PU", "PB", "DP", "CP", "AB", "PS", "HS"];
+/** Things you train along the way rather than aim for. */
+const NOT_GOALS = ["SQ", "CO"];
+
 export function GoalPicker({ value, onChange }: { value?: EndGoal; onChange: (goal: EndGoal) => void }) {
   const { skills } = useApp();
   const own = value && "text" in value ? value : undefined;
   const picked = value && "skillId" in value ? value : undefined;
-  return (
-    <ul className="space-y-2">
-      {goalChoices(skills).map((c) => {
-        const on = picked?.skillId === c.skillId;
-        return (
+  const choices = goalChoices(skills);
+  const choice = (c: (typeof choices)[number]) => {
+    const on = picked?.skillId === c.skillId;
+    return (
           <li key={c.skillId}>
             <button type="button" aria-pressed={on} onClick={() => !on && onChange({ skillId: c.skillId, stepId: c.stepId })} className={tile(on)}>
               <span className="block font-600">{c.name}</span>
@@ -33,8 +37,15 @@ export function GoalPicker({ value, onChange }: { value?: EndGoal; onChange: (go
               </div>
             )}
           </li>
-        );
-      })}
+    );
+  };
+  return (
+    <ul className="space-y-2">
+      <li className="num pt-1 text-xl font-600">Good first goals</li>
+      {FIRST_GOALS.flatMap((id) => choices.filter((c) => c.skillId === id)).map(choice)}
+      <li className="num pt-4 text-xl font-600">Big skills</li>
+      <li className="text-sm text-mute">These take months or years. Your workouts start with the basics and build up to them.</li>
+      {choices.filter((c) => !FIRST_GOALS.includes(c.skillId) && !NOT_GOALS.includes(c.skillId)).map(choice)}
       <li>
         <button type="button" aria-pressed={!!own} onClick={() => !own && onChange({ text: "" })} className={tile(!!own)}>
           <span className="block font-600">Something else</span>

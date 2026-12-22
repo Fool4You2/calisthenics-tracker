@@ -6,7 +6,7 @@ import { exportData, importData } from "../../db/backup";
 import { DAYS, type Equipment, type SessionTemplate, type TemplateItem } from "../../engine/types";
 import { goalView } from "../../engine/goal";
 import { saveSettings, updateSkill } from "../actions";
-import { Button, ConfirmSheet, cx, Field, LinkButton, Page, Panel, Section } from "../components/ui";
+import { Button, ConfirmSheet, cx, Field, IntensityPicker, LinkButton, Page, Panel, Section } from "../components/ui";
 import { stepLabel, useApp } from "../data";
 import { href } from "../router";
 
@@ -47,6 +47,8 @@ export function SettingsScreen({ section }: { section?: string }) {
     <Page title="Settings" back="/more">
       <Section title="Training rules">
         <Panel>
+          <p className="mb-1 text-sm font-500 text-mute">How hard your workouts are</p>
+          <div className="mb-4"><IntensityPicker value={settings.intensity ?? "medium"} onChange={(intensity) => saveSettings({ intensity, dayIntensity: undefined })} /></div>
           <Field label="Focus skill" hint="Goes first in every session, when you're freshest. One at a time.">
             <select
               value={settings.focusSkillId}
@@ -140,12 +142,19 @@ export function SettingsScreen({ section }: { section?: string }) {
               </select>
             </div>
           ))}
-          <p className="text-sm text-mute">Plus 5-10 minutes of handstand balance practice every day, tracked on Today.</p>
+          <p className="text-sm text-mute">"Built for you" days are made fresh each time from your goal, level and equipment.</p>
         </Panel>
       </Section>
 
-      <Section title="Session plans">
+      <Section title="Your own plans">
+        <p className="mb-3 text-sm text-mute">Optional. Write a fixed list of exercises, then put it on a day in Your week.</p>
         {data.templates.map((t) => <TemplateEditor key={t.id} template={t} />)}
+        <Button
+          className="w-full"
+          onClick={() => db.templates.put({ id: `own_${Date.now()}`, name: `My plan ${data.templates.length + 1}`, duration: "", items: [{ block: "Warm-up", exercise: "Wrist warm-up", prescription: "5 minutes", habitId: "PREP1" }] })}
+        >
+          Make my own plan
+        </Button>
       </Section>
 
       <Section title="Step targets">
@@ -192,7 +201,7 @@ function TemplateEditor({ template }: { template: SessionTemplate }) {
     <Panel className="mb-2">
       <button className="flex min-h-11 w-full items-center justify-between text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className="font-600">{template.name}</span>
-        <span className="text-sm text-mute">{open ? "Close" : `Edit ${items.length} exercises`}</span>
+        <span className="text-sm text-mute">{open ? "Close" : `Edit ${items.length} ${items.length === 1 ? "exercise" : "exercises"}`}</span>
       </button>
       {open && (
         <div className="mt-3">
@@ -237,6 +246,18 @@ function TemplateEditor({ template }: { template: SessionTemplate }) {
             ))}
           </ul>
           <Button className="mt-3 w-full" onClick={() => save([...items, { block: "Strength", exercise: "New exercise", prescription: "" }])}>Add exercise</Button>
+          <Button
+            variant="danger"
+            className="mt-2 w-full"
+            onClick={async () => {
+              const schedule = { ...data.settings.schedule };
+              for (const d of DAYS) if (schedule[d] === template.id) schedule[d] = "auto";
+              await saveSettings({ schedule });
+              await db.templates.delete(template.id);
+            }}
+          >
+            Delete this plan
+          </Button>
         </div>
       )}
     </Panel>

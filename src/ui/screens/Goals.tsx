@@ -3,7 +3,7 @@ import { SKILL_PLAIN } from "../../data/plain";
 import { evaluateGate, manualKey } from "../../engine/gates";
 import { goalView } from "../../engine/goal";
 import type { EndGoal } from "../../engine/types";
-import { saveSettings, setGateManual } from "../actions";
+import { chooseGoal, setGateManual } from "../actions";
 import { GoalPicker, isGoalSet } from "../components/GoalPicker";
 import { GoalProgress } from "../components/GoalProgress";
 import { Button, cx, LinkButton, Page, Panel, Section, StatusChip } from "../components/ui";
@@ -20,10 +20,10 @@ export function GoalsScreen() {
   const shown = draft ?? settings.endGoal;
 
   return (
-    <Page title="Goals">
+    <Page title="Goals" help="goals">
       {picking ? (
         <Section title="What's your end goal?">
-          <p className="mb-3 text-sm text-mute">Pick the big thing you want to be able to do one day.</p>
+          <p className="mb-3 text-sm text-mute">Pick the big thing you want to be able to do one day. Your workouts will be built to lead there.</p>
           <GoalPicker value={shown} onChange={setDraft} />
           <div className="mt-4 flex gap-2">
             {view && <Button className="flex-1" onClick={() => { setDraft(undefined); setChoosing(false); }}>Cancel</Button>}
@@ -32,7 +32,7 @@ export function GoalsScreen() {
               className="flex-1"
               disabled={!isGoalSet(shown)}
               onClick={async () => {
-                await saveSettings({ endGoal: shown });
+                if (isGoalSet(shown)) await chooseGoal(shown, data.skills, progress);
                 setDraft(undefined);
                 setChoosing(false);
                 window.scrollTo(0, 0);

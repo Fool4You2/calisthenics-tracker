@@ -2,8 +2,8 @@
 import Dexie, { type Table } from "dexie";
 import { GATES, HABITS, SKILLS } from "../data/skills";
 import { defaultSettings } from "../data/startingState";
-import { TEMPLATES } from "../data/templates";
 import { toDay } from "../engine/dates";
+import { refreshLibrary } from "./library";
 import { refreshWording } from "./wording";
 import type {
   BodyEntry, Entry, Gate, Habit, HabitLog, Override, SessionTemplate, Settings, Skill,
@@ -54,15 +54,15 @@ export async function setKV<T>(key: string, value: T, d: TrackerDB = db): Promis
   await d.kv.put({ key, value });
 }
 
-/** Seed the library and blank settings on first launch; later launches refresh the built-in wording. Idempotent. */
+/** Seed the library and blank settings on first launch (no fixed plans: the app builds the sessions); later launches add new built-in steps and refresh the wording. Idempotent. */
 export async function ensureSeeded(d: TrackerDB = db, today = toDay(new Date())): Promise<void> {
   await d.transaction("rw", d.tables, async () => {
     if (await d.kv.get(KV_SETTINGS)) {
+      await refreshLibrary(d);
       await refreshWording(d);
       return;
     }
     await d.skills.bulkPut(structuredClone(SKILLS));
-    await d.templates.bulkPut(structuredClone(TEMPLATES));
     await d.gates.bulkPut(structuredClone(GATES));
     await d.habits.bulkPut(structuredClone(HABITS));
     await d.kv.bulkPut([

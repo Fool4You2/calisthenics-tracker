@@ -1,5 +1,7 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
-import type { Metric, Priority, Status, Step } from "../../engine/types";
+import { useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { HELP, type HelpKey } from "../../data/help";
+import { INTENSITY_PLAIN } from "../../data/plain";
+import type { Intensity, Metric, Priority, Status, Step } from "../../engine/types";
 import type { Warning } from "../../engine/warnings";
 import { href } from "../router";
 
@@ -43,7 +45,8 @@ export function fmtDate(iso: string, opts: Intl.DateTimeFormatOptions = { day: "
 
 // ---------- layout ----------
 
-export function Page({ title, back, action, children }: { title: string; back?: string; action?: ReactNode; children: ReactNode }) {
+export function Page({ title, back, action, help, children }: { title: string; back?: string; action?: ReactNode; help?: HelpKey; children: ReactNode }) {
+  const [helping, setHelping] = useState(false);
   return (
     <div className="mx-auto max-w-[480px] px-4 pb-28">
       <header className="pt-safe sticky top-0 z-10 -mx-4 mb-3 flex items-end gap-2 bg-bg/95 px-4 pb-2 backdrop-blur">
@@ -54,8 +57,30 @@ export function Page({ title, back, action, children }: { title: string; back?: 
         )}
         <h1 className="num min-w-0 flex-1 text-[2rem] font-700 leading-[1.05] tracking-tight">{title}</h1>
         {action}
+        {help && (
+          <button type="button" onClick={() => setHelping(true)} aria-label={`Help: ${HELP[help].title}`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-raised text-lg font-700">
+            ?
+          </button>
+        )}
       </header>
       {children}
+      {help && helping && <HelpSheet topic={help} onClose={() => setHelping(false)} />}
+    </div>
+  );
+}
+
+function HelpSheet({ topic, onClose }: { topic: HelpKey; onClose: () => void }) {
+  const { title, points } = HELP[topic];
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="pb-safe max-h-[85vh] w-full max-w-[480px] overflow-y-auto rounded-t-3xl bg-surface p-5" onClick={(e) => e.stopPropagation()}>
+        <h2 className="num mb-3 text-2xl font-700">{title}</h2>
+        <ul className="mb-4 list-disc space-y-2 pl-5 text-chalk/90">
+          {points.map((p) => <li key={p}>{p}</li>)}
+        </ul>
+        <a href={href("/words")} className="mb-3 flex min-h-11 items-center font-600 text-amber">What do the training words mean?</a>
+        <Button variant="primary" size="lg" className="w-full" onClick={onClose}>Got it</Button>
+      </div>
     </div>
   );
 }
@@ -148,6 +173,22 @@ export function Toggle({ on, onChange, children, tone = "amber" }: { on: boolean
     >
       {children}
     </button>
+  );
+}
+
+/** Easy, medium or hard. */
+export function IntensityPicker({ value, onChange }: { value: Intensity; onChange: (l: Intensity) => void }) {
+  return (
+    <div>
+      <div className="grid grid-cols-3 gap-1 rounded-xl bg-bg p-1" role="radiogroup" aria-label="How hard">
+        {INTENSITY_PLAIN.map(({ level, name }) => (
+          <button key={level} type="button" role="radio" aria-checked={value === level} onClick={() => onChange(level)} className={cx("min-h-11 rounded-lg font-600", value === level ? "bg-raised text-chalk ring-1 ring-amber" : "text-mute")}>
+            {name}
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-sm text-mute">{INTENSITY_PLAIN.find((i) => i.level === value)!.what}</p>
+    </div>
   );
 }
 

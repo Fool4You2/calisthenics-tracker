@@ -76,12 +76,28 @@ export default defineConfig({
       workbox: {
         // The 3D body's model is packed into a script, so it's kept for offline use with the rest.
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
+        // The photo reader is big and few people need it: it's fetched on first use, then kept.
+        globIgnores: ["**/tesseract*", "**/worker.min*"],
+        runtimeCaching: [{
+          urlPattern: /\/assets\/(tesseract|worker\.min|eng\.traineddata)[^/]*$/,
+          handler: "CacheFirst",
+          options: { cacheName: "photo-reader", expiration: { maxEntries: 6 }, cacheableResponse: { statuses: [200] } },
+        }],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: "index.html",
       },
     }),
   ],
-  build: { chunkSizeWarningLimit: 1200 },
+  assetsInclude: ["**/*.traineddata.gz"],
+  build: {
+    chunkSizeWarningLimit: 1200,
+    rolldownOptions: {
+      output: {
+        // The photo reader looks its language file up by this exact name.
+        assetFileNames: (a) => (a.names.some((n) => n.endsWith("traineddata.gz")) ? "assets/eng.traineddata.gz" : "assets/[name]-[hash][extname]"),
+      },
+    },
+  },
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],

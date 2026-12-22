@@ -4,11 +4,11 @@ import type { Settings } from "../engine/types";
 
 export const STARTING_STATE = {
   focusSkillId: "HS",
-  activeSkills: ["HS", "HSU", "PR", "PL", "AB", "CP"],
-  parkedSkills: ["OA", "FL", "BL", "MU", "HFL", "OAP", "OPU", "PS"],
-  // Two sessions with rest days between them.
+  activeSkills: ["HS", "PU", "PB", "SQ", "CO"],
+  parkedSkills: ["HSU", "PR", "PL", "AB", "CP", "DP", "OA", "FL", "BL", "MU", "HFL", "OAP", "OPU", "PS"],
+  // Two sessions, built by the app, with rest days between them.
   schedule: {
-    Mon: "cal_day1", Tue: "rest", Wed: "rest", Thu: "cal_day2",
+    Mon: "auto", Tue: "rest", Wed: "rest", Thu: "auto",
     Fri: "rest", Sat: "rest", Sun: "rest",
   } as Settings["schedule"],
 };
@@ -24,6 +24,7 @@ export function defaultSettings(today: string): Settings {
     programStartDate: today,
     // null: not answered yet.
     equipment: { P: null, B: null, W: null, R: null, V: null, D: null },
+    intensity: "medium",
     onboarded: false,
   };
 }

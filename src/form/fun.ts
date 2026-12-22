@@ -13,11 +13,16 @@ export const SHOUTS: Record<string, string[]> = {
   HFL: ["Push with the bottom arm!", "I am a flag", "Pull with the top arm!", "Stay straight sideways"],
   OAP: ["Pull!", "Other arm: just watching", "Chin over!", "Slow on the way down"],
   OPU: ["Feet wide!", "Chest down slowly", "One arm, all core", "Don't twist!"],
+  PU: ["Floor, meet chest!", "Body like a plank", "Push the floor away!", "One more. Maybe."],
+  PB: ["Chin over!", "Elbows down!", "Slow on the way down", "The bar is your friend"],
+  DP: ["Elbows back!", "Shoulders down!", "Not too low", "Up you go!"],
+  SQ: ["Sit back!", "Heels down!", "Chest up", "Thighs on fire"],
+  CO: ["Squeeze your stomach!", "Keep breathing", "Don't sag!", "Longest minute ever"],
   PS: ["Sit back and down", "Heel down!", "Other leg out straight", "Wobbly but winning"],
 };
 
 /** The skill a step belongs to, from its id (HSU3 → HSU, FL-H → FL). */
-export const skillOf = (stepId: string) => stepId.replace(/[-\d].*$/, "").replace(/b$/, "");
+export const skillOf = (stepId: string) => stepId.replace(/[-\d].*$/, "").replace(/[ab]$/, "");
 
 export function shoutsFor(stepId: string): string[] {
   return SHOUTS[skillOf(stepId)] ?? ["Nice!", "Keep going!"];

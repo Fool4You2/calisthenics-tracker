@@ -100,6 +100,34 @@ export const SKILL_MISTAKES: Record<string, string[]> = {
   ],
 };
 
+Object.assign(SKILL_MISTAKES, {
+  PU: [
+    "Letting your hips sag. Squeeze your stomach and bottom so your body stays one straight line.",
+    "Elbows straight out to the sides. Point them back a little to look after your shoulders.",
+    "Only going halfway down. If you can't get low, put your hands on something higher.",
+  ],
+  PB: [
+    "Kicking or swinging to get up. If you need to swing, go back to slow lowering.",
+    "Dropping down fast. The slow way down is what makes you stronger.",
+    "Stopping before your arms are straight at the bottom.",
+  ],
+  DP: [
+    "Going too low. Stop when your upper arms are level with the floor.",
+    "Shoulders up by your ears. Push them down the whole time.",
+    "Pain at the front of your shoulder. Stop, and do push-ups instead.",
+  ],
+  SQ: [
+    "Heels lifting. Don't go as low, and stretch your calves.",
+    "Knees falling inward. Point them the same way as your toes.",
+    "Dropping down fast. Take 2 seconds to lower.",
+  ],
+  CO: [
+    "Holding your breath. Keep breathing slowly.",
+    "Lower back arching. End the hold when you can't keep it flat.",
+    "Hips too high or too low. Look for one straight line from shoulders to feet.",
+  ],
+} satisfies Record<string, string[]>);
+
 /** Faults for one particular step. These show first. Keyed by step id. */
 export const STEP_MISTAKES: Record<string, string[]> = {
   HS2: [
@@ -157,7 +185,7 @@ export const WARMUP: WarmupPart[] = [
       { name: "Wrist circles", how: "Hands on the floor, rock gently in a slow circle. 10 each way." },
       { name: "Palm rocks", how: "On hands and knees, rock forward and back over your hands. Do it with fingers forward, then turned out to the sides. 10 slow rocks each." },
       { name: "Lean and hold", how: "Lean gently onto your palms, then onto the backs of your hands. Hold each for 10 to 15 seconds. Never force it." },
-      { name: "Finger lifts", how: "In a push-up or plank position, lift one finger at a time, or do a few push-ups on your fingers. 5 to 10." },
+      { name: "Finger lifts", how: "On hands and knees, press your palms down and lift one finger at a time. 5 to 10." },
     ],
   },
   {
@@ -179,6 +207,34 @@ export const WARMUP: WarmupPart[] = [
     ],
   },
 ];
+
+const LEG_WARMUP: WarmupPart = {
+  title: "Legs and hips",
+  why: "Gets your knees and hips moving before squats.",
+  moves: [
+    { name: "Easy squats", how: "Bend your knees and stand back up, only as low as feels easy. 10 slow ones." },
+    { name: "Leg swings", how: "Hold on to a wall and swing one leg gently forward and back. 10 on each leg." },
+  ],
+};
+
+/** A warm-up for one session: only the parts it needs, and nothing that needs a bar if there isn't one. */
+export function warmUpFor(o: { hands: boolean; legs: boolean; bar: boolean }): WarmupPart[] {
+  const bar = /hang from a bar/i;
+  const parts = [...(o.hands ? [WARMUP[0]] : []), WARMUP[1], ...(o.legs ? [LEG_WARMUP] : [])];
+  return parts.map((p) => ({ ...p, title: p.title.replace(/ \(.*\)$/, ""), moves: p.moves.filter((m) => o.bar || !bar.test(`${m.name} ${m.how}`)) }));
+}
+
+/** Gentle stretches for the end of a session. */
+export const STRETCHES: WarmupPart = {
+  title: "Stretches",
+  why: "Move slowly to a gentle stretch and breathe. It should never hurt.",
+  moves: [
+    { name: "Wrists", how: "Hold one arm out straight and gently pull your fingers back with the other hand. 20 seconds on each side." },
+    { name: "Chest", how: "Put your forearm on a door frame and turn slowly away from it. 20 seconds on each side." },
+    { name: "Front of your hips", how: "Kneel on one knee, squeeze your bottom and lean forward a little. 20 seconds on each side." },
+    { name: "Back of your legs", how: "Sit with your legs out straight and reach toward your toes. 30 seconds." },
+  ],
+};
 
 export interface CoachNote {
   title: string;
@@ -247,19 +303,12 @@ export const COACH_NOTES: CoachNote[] = [
  * Keyed by step id. Everyday words, and gentle: stop if something hurts.
  */
 export const STARTING_EASIER: Record<string, string> = {
-  HS1: "Build the three basics one at a time. Hold a plank for 30 seconds, lie on your back with your lower back pressed down and arms and legs lifted a little for 20 seconds, and do shoulder taps in a plank.",
-  PR1: "Lean your shoulders forward over your hands in a plank, then practise holding an upside-down V (hips high, hands and toes on the floor) for 20 seconds.",
-  PR2: "Crouch with your hands on the floor and rock your weight forward onto them while your toes stay down. Then rest your knees on your elbows for a few seconds at a time.",
-  HSU1: "Do ordinary push-ups until 10 in a row feel smooth and controlled, then push-ups with your hips high in an upside-down V and your feet on the floor.",
-  PL1: "Hold a plank, then do push-ups on your knees. Lean your shoulders a little past your hands for a few seconds at a time, keeping your arms straight.",
-  FL1: "Hang from the bar with your feet on the floor or a bench taking some of your weight. Build up how long you can just hang first, then practise pulling your shoulders down without bending your arms.",
-  BL1: "Hang from the bar with your knees bent and your feet near the floor. Go only as far back as feels comfortable, and stop if your shoulders hurt.",
-  MU1: "Build up pull-ups: jump up and lower yourself slowly, or use a stretchy band for help. For dips, start on a bench with your feet on the floor.",
-  CP1: "Sit with your hands on the floor beside your hips and push the floor away to lift your bottom, even if only a little. Lying leg raises for your stomach help too.",
-  AB1: "Squat with your hands on the floor and knees wide, then rock forward until your toes get light. Put a cushion in front of you in case you tip.",
-  AB4: "Keep your feet on the floor and lean forward over your hands, with your elbows tucked into your belly, only as far as feels steady.",
-  HFL1: "Start with a side plank on your knees, 15 to 20 seconds each side, then move to straight legs.",
-  OAP1: "Jump up and lower yourself slowly, do rows under a low bar, and use a stretchy band for help, until normal pull-ups feel smooth and controlled.",
-  OPU1: "Do ordinary push-ups first, then wide-hand push-ups, then push-ups with your hands on a raised surface such as a bench.",
-  PS1: "Hold onto a doorframe or post and squat down as far as you can. Sit down onto a bench and stand up, and stretch your ankles.",
+  HS0: "Put your hands on a sturdy chair instead of the floor and push your hips back and up. Hold for 5 to 10 seconds at a time.",
+  CP0: "Sit on a sturdy chair, hold the seat or the arms, and push down until your bottom lifts a little. Hold for 2 or 3 seconds.",
+  HFL1: "Bend your knees and hold yourself up on one forearm and your knees. Start with 5 to 10 seconds on each side.",
+  PU1: "Stand closer to the wall. The more upright you are, the easier it gets.",
+  PB1: "Stand more upright, with your feet further back from the door frame. Pull gently, and do 5 at a time.",
+  DP1: "Bend your knees more and lower only a little way, so your legs take most of the weight.",
+  SQ1: "Use a higher chair, or put a cushion on it. Push off the arms with your hands if you need to.",
+  CO1: "Hold for 5 to 10 seconds, rest, and repeat. Or do the plank standing, leaning on a wall with your forearms.",
 };

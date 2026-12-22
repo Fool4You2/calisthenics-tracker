@@ -47,6 +47,8 @@ export const TEMPLATES: SessionTemplate[] = [
 
 /** Labels for schedule values that are not calisthenics templates. */
 export const SCHEDULE_LABELS: Record<string, string> = {
+  auto: "Built for you by the app",
+  other: "Your own workout",
   gym_upper: "Gym: upper body",
   gym_legs: "Gym: legs",
   gym_upper_arms: "Gym: upper body / arms",

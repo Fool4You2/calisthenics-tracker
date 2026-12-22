@@ -2,34 +2,56 @@ import { COACH_NOTES, WARMUP } from "../../data/coach";
 import { GLOSSARY } from "../../data/plain";
 import { weightSummary } from "../../engine/plain";
 import { FORM_3D } from "../components/FormFigure";
-import { Page } from "../components/ui";
+import { Page, Section } from "../components/ui";
 import { useApp } from "../data";
 import { href } from "../router";
 
 export function MoreScreen() {
   const { entries, bodyweightKg, settings } = useApp();
-  const links = [
-    { to: "/progress", title: "Progress", sub: `${entries.length} sessions logged, personal bests, how much you train each week, calendar` },
-    { to: "/body", title: "Body", sub: weightSummary(bodyweightKg, settings.targetWeightKg) },
-    { to: "/settings", title: "Settings", sub: "Your week, session plans, targets, limits and backup" },
-    { to: "/form", title: "Form guide", sub: FORM_3D ? "Every move on a moving 3D body, with the muscles it works" : "Every move drawn and moving, with the muscles it works" },
-    { to: "/coach", title: "Coach's notes", sub: "A warm-up to follow, how to order a session, and how to look after your joints" },
-    { to: "/words", title: "Words explained", sub: "Tuck, wide legs, good form, easy week and the rest, in plain language" },
-    { to: "/onboarding", title: "Setup", sub: settings.onboarded ? "Re-check your goal, levels and equipment" : "Not finished yet" },
+  const groups = [
+    {
+      title: "Learn",
+      links: [
+        { to: "/form", title: "Form guide", sub: FORM_3D ? "Every move on a moving 3D body, with the muscles it works" : "Every move drawn and moving, with the muscles it works" },
+        { to: "/words", title: "Words explained", sub: "Set, rep, tuck, good form and the rest, in plain language" },
+        { to: "/coach", title: "Coach's notes", sub: "Warming up, ordering a session, and looking after your joints" },
+      ],
+    },
+    {
+      title: "You",
+      links: [
+        { to: "/progress", title: "Progress", sub: `${entries.length} ${entries.length === 1 ? "exercise" : "exercises"} logged, personal bests and calendar` },
+        { to: "/body", title: "Body weight", sub: weightSummary(bodyweightKg, settings.targetWeightKg) },
+      ],
+    },
+    {
+      title: "The app",
+      links: [
+        { to: "/onboarding", title: "Setup", sub: settings.onboarded ? "Change your goal, your other workouts, equipment, level or days" : "Not finished yet" },
+        { to: "/settings", title: "Settings", sub: "Your week, your own plans, timers and backup" },
+      ],
+    },
   ];
   return (
     <Page title="More">
-      <ul className="space-y-2">
-        {links.map((l) => (
-          <li key={l.to}>
-            <a href={href(l.to)} className="block rounded-2xl bg-surface p-4">
-              <span className="num block text-2xl font-600">{l.title}</span>
-              <span className="text-sm text-mute">{l.sub}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-8 text-sm text-mute">
+      {groups.map((g) => (
+        <Section key={g.title} title={g.title}>
+          <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-surface">
+            {g.links.map((l) => (
+              <li key={l.to}>
+                <a href={href(l.to)} className="flex items-center gap-3 p-4">
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-600">{l.title}</span>
+                    <span className="block text-sm text-mute">{l.sub}</span>
+                  </span>
+                  <span aria-hidden="true" className="text-2xl text-mute">›</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ))}
+      <p className="text-sm text-mute">
         All data stays on this device. Export a backup from Settings now and then. This app gives training guidance only; it is not medical software and cannot diagnose or treat anything.
       </p>
       {FORM_3D && <p className="mt-3 text-xs text-mute">3D body: “Male Muscular Anatomy 3D model” by dakarmirajendra, from Sketchfab.</p>}

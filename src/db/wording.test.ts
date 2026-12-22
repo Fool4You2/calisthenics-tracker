@@ -11,6 +11,7 @@ import { OLD_WORDING } from "./oldWording";
 async function oldDevice(name: string) {
   const d = new TrackerDB(name);
   await ensureSeeded(d, "2026-12-14");
+  await d.templates.bulkPut(structuredClone(TEMPLATES));
   const hs = (await d.skills.get("HS"))!;
   await d.skills.update("HS", {
     notes: "Base for the press, the HSPU and the one-arm handstand. Short, frequent, low-fatigue practice (T1). Early on about 70% wall drills, 30% freestanding (T7). Wrist warm-up first (T6).",
@@ -31,7 +32,9 @@ async function oldDevice(name: string) {
 
 describe("plain-language wording on a device", () => {
   it("has a fingerprint for the old text of every built-in step", () => {
-    for (const s of SKILLS) for (const t of s.steps) expect(OLD_WORDING[`step:${t.id}:name`], t.id).toBeDefined();
+    // Steps added after the rewrite never had an old text.
+    const added = /^(PU|PB|DP|SQ|CO)\d$|^(HS0b?|HS2b|HSU0|HSU4b|BL0b?|CP0|CP1b|AB0|AB4a|OPU0|OPU2b)$/;
+    for (const s of SKILLS) for (const t of s.steps) if (!added.test(t.id)) expect(OLD_WORDING[`step:${t.id}:name`], t.id).toBeDefined();
     expect(OLD_WORDING["step:HS4:name"]).toBe(fingerprint("First freestanding holds"));
   });
 

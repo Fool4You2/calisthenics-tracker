@@ -2,6 +2,7 @@
 // `look`: what the move looks like, for someone who doesn't know the name.
 // `test`: for checklist steps, what "done" means in everyday words.
 // Keyed by step id, so it also works for libraries already saved on a device.
+import type { Intensity } from "../engine/types";
 
 export const SKILL_PLAIN: Record<string, string> = {
   HS: "Balancing upside down on your hands.",
@@ -18,13 +19,21 @@ export const SKILL_PLAIN: Record<string, string> = {
   OAP: "A pull-up using one arm.",
   OPU: "A push-up using one arm.",
   PS: "A squat all the way down and up on one leg.",
+  PU: "Lowering your chest to the floor and pushing back up.",
+  PB: "Hanging from a bar and pulling your chin over it.",
+  DP: "Holding yourself up between two bars, lowering, and pushing back up.",
+  SQ: "Bending your knees and hips to sit down low, then standing back up.",
+  CO: "Holding your body straight and tight, without sagging.",
 };
 
 export const STEP_PLAIN: Record<string, { look: string; test?: string }> = {
   // Handstand
-  HS1: { look: "A plank with your feet up the wall, a hollow body hold and shoulder taps, to check you're strong enough to start.", test: "Plank with your feet up the wall for 60 seconds, lie on your back with arms and legs lifted a little and lower back pressed down (hollow body) for 45 seconds, and do 15 shoulder taps on each side in a pike (upside-down V) position." },
+  HS0: { look: "Hands and feet on the floor, hips pushed up high, so your body makes an upside-down V." },
+  HS0b: { look: "A push-up position with your feet up on the wall, so your body is level with the floor." },
+  HS1: { look: "In an upside-down V, lift one hand at a time and tap the opposite shoulder.", test: "In an upside-down V, tap your shoulders 15 times on each side without tipping over." },
   HS2: { look: "Walk your feet up the wall until your belly faces it and your hands are close to the wall." },
-  HS3: { look: "Kicking up with control, and knowing how to fall out safely.", test: "Kick up to the wall so your heels only lightly touch it, 5 times out of 5, and cartwheel safely out of a handstand to both sides." },
+  HS2b: { look: "Turning to the side and stepping your feet down, one after the other, so tipping over is never scary.", test: "Step out of a handstand sideways, 3 times to each side, landing on your feet." },
+  HS3: { look: "Swinging one leg up into a handstand so gently that your heels only brush the wall.", test: "Kick up to the wall 5 times. Each time, your heels only lightly touch it." },
   HS4: { look: "A handstand with no wall." },
   HS5: { look: "A handstand with no wall, body straight, no big arch in your back." },
   HS6: { look: "A handstand with no wall that you can hit on most kick-ups." },
@@ -32,16 +41,18 @@ export const STEP_PLAIN: Record<string, { look: string; test?: string }> = {
   // Press
   PR1: { look: "Hands on the floor, hips pushed up high over your shoulders, toes lightly touching the floor." },
   PR2: { look: "Crouch with your knees resting on your elbows, lean forward and slowly lift your toes off the floor. Often called a frogger." },
-  PR3: { look: "Lifting wide, straight legs off the floor from a standing pike.", test: "With hands on the floor and legs straight and wide, slowly lift and lower your feet non-stop for 1 minute, 3 rounds, then the harder versions." },
+  PR3: { look: "Hands on the floor, legs straight and wide, lifting your feet off the floor.", test: "With hands on the floor and legs straight and wide, slowly lift and lower your feet for 1 minute without stopping. Do 3 rounds, resting 1 minute between them." },
   PR4: { look: "Roll your hips up into a handstand with your feet sliding up the wall, then lower back down slowly." },
   PR5: { look: "A small jump into a wide-leg handstand, then lowering slowly out of a handstand with no wall." },
   PR6: { look: "Lifting into a handstand with straight, wide legs. No jump, no kick. Also called a straddle press." },
   PR7: { look: "Lifting into a handstand with straight legs together. No jump, no kick." },
   // Handstand push-up
+  HSU0: { look: "Hands and feet on the floor, hips high like an upside-down V. Lower your head toward the floor and push back up." },
   HSU1: { look: "Feet on a box, hips high so your body makes an upside-down V. Lower your head toward the floor and push back up." },
   HSU2: { look: "A handstand against the wall with arms and body straight." },
   HSU3: { look: "From a wall handstand, lower yourself slowly until your head touches a mat. Coaches call this a negative." },
   HSU4: { look: "Handstand push-ups against the wall, going only part of the way down, onto a stack of mats." },
+  HSU4b: { look: "One handstand push-up against the wall, going down until your head lightly touches the floor." },
   HSU5: { look: "Handstand push-ups against the wall, going down until your head lightly touches the floor." },
   HSU6: { look: "Wall handstand push-ups with your hands on parallettes, so your head goes lower than your hands." },
   HSU7: { look: "Lowering slowly from a handstand with no wall into a headstand, or pushing up out of a headstand." },
@@ -67,7 +78,7 @@ export const STEP_PLAIN: Record<string, { look: string; test?: string }> = {
   PL5: { look: "Body level with the floor on straight arms, legs straight and wide apart. Also called a straddle planche." },
   PL6: { look: "Body level with the floor on straight arms, legs straight and together." },
   // Front lever
-  FL1: { look: "Hanging with straight arms and your shoulders pulled down away from your ears.", test: "Hang from the bar and pull your shoulders down without bending your arms, 3 sets of 8-10, and hang like that for 30 seconds." },
+  FL1: { look: "Hanging with straight arms and pulling your shoulders down away from your ears.", test: "Hang from the bar and pull your shoulders down without bending your arms: 3 sets of 8-10." },
   FL2: { look: "Hanging from a bar on straight arms, back flat and level with the floor facing down, knees tucked to your chest." },
   FL3: { look: "Like the tuck front lever, but with a flat back and knees further from your chest. Also called an advanced tuck front lever." },
   FL3b: { look: "Like the front lever, with hips straight and knees bent." },
@@ -76,14 +87,16 @@ export const STEP_PLAIN: Record<string, { look: string; test?: string }> = {
   FL6: { look: "Body flat and level under the bar, legs straight and together." },
   "FL-H": { look: "Extra drills that help you reach the next front lever step.", test: "Tuck rows, slow lowering into the position, and band-assisted holds." },
   // Back lever
-  BL1: { look: "Turning upside down on the bar and passing your legs through your arms to hang behind you (skin the cat).", test: "Do 5 slow rotations through your arms on the bar, and hold the stretched hang behind you for 30 seconds without pain." },
+  BL0: { look: "Hanging from a bar upside down, with your knees pulled into your chest." },
+  BL0b: { look: "From upside down, carrying on over until your feet point at the floor behind you, then coming back. Also called skin the cat." },
+  BL1: { look: "Hanging from the bar with your arms stretched out behind you. Also called a German hang.", test: "Hold the stretched hang behind you for 30 seconds without pain." },
   BL2: { look: "Hanging face down on straight arms, body level with the floor, knees tucked to your chest." },
   BL3: { look: "Like the tuck back lever, with a flat back. Also called an advanced tuck back lever." },
   BL4: { look: "Back lever with one leg straight and the other tucked." },
   BL5: { look: "Face-down level hang with legs straight and wide. Also called a straddle back lever." },
   BL6: { look: "Face-down level hang with legs straight and together." },
   // Muscle-up
-  MU1: { look: "The basic pull-up and dip strength a muscle-up needs.", test: "Do 10 or more strict pull-ups and 10 or more strict dips." },
+  MU1: { look: "Lowering yourself between two bars and pushing back up, 10 times without stopping.", test: "Do 10 dips in one go, with good form. You also need about 10 pull-ups, from the pull-up steps." },
   MU2: { look: "Pull-ups where your chest touches the bar." },
   MU3: { look: "A pull-up with extra weight on a belt or in a backpack." },
   MU4: { look: "Dips on top of a single straight bar instead of two parallel bars. Often called straight-bar dips." },
@@ -92,7 +105,9 @@ export const STEP_PLAIN: Record<string, { look: string; test?: string }> = {
   MU7: { look: "Pull up and push over the bar to end up on top of it." },
   MU8: { look: "A muscle-up on rings.", test: "5 pull-ups to your chest on rings with your wrists over the rings, and 5 ring dips with a pause." },
   // Compression
+  CP0: { look: "Sitting with your hands by your hips, pushing down until your bottom lifts off the floor. Your heels stay down." },
   CP1: { look: "Sitting up on your hands with knees tucked to your chest and feet off the floor." },
+  CP1b: { look: "Up on your hands with one leg straight out in front and the other tucked." },
   CP2: { look: "Holding yourself up on your hands with straight legs out in front, level with the floor." },
   CP3: { look: "An L-sit with your hips pushed forward, ahead of your hands." },
   CP4: { look: "Up on your hands with knees tucked and lifted up high toward your chest." },
@@ -100,9 +115,11 @@ export const STEP_PLAIN: Record<string, { look: string; test?: string }> = {
   CP6: { look: "Up on your hands with straight legs lifted high toward your face, making a V." },
   CP7: { look: "Legs straight out in front, hips pushed far back behind your hands." },
   // Arm balances
+  AB0: { look: "Crouch with your hands on the floor and knees on your bent elbows, leaning forward until your toes barely touch." },
   AB1: { look: "Crouch with hands on the floor, knees resting on your bent elbows, and lift your feet off." },
   AB2: { look: "Like crow but with straight arms, knees high up on your upper arms." },
   AB3: { look: "From crow or crane, press up into a tucked handstand." },
+  AB4a: { look: "Elbows dug into your stomach, body level with the floor, toes just touching." },
   AB4: { look: "Balancing your body level with the floor on your hands, elbows dug into your stomach." },
   AB5: { look: "Elbow lever on one arm." },
   // Human flag
@@ -119,16 +136,56 @@ export const STEP_PLAIN: Record<string, { look: string; test?: string }> = {
   OAP4: { look: "Lowering yourself slowly from the top of a pull-up using one arm." },
   OAP5: { look: "A pull-up with one arm." },
   // One-arm push-up
+  OPU0: { look: "Standing and leaning on a wall with one hand, bending that arm and pushing back." },
   OPU1: { look: "A push-up where you lower toward one hand while the other arm stays straight out to the side." },
-  OPU2: { look: "One-arm push-ups against a wall, then a bench, getting lower over time." },
-  OPU3: { look: "One-arm push-ups on the floor, first with a band or lowering only, then full reps." },
+  OPU2: { look: "A push-up with one hand on a bench and the other behind your back." },
+  OPU2b: { look: "A push-up with one hand on a low step and the other behind your back." },
+  OPU3: { look: "A push-up on the floor with one hand, the other behind your back." },
   // Pistol squat
-  PS1: { look: "Basic squat strength and ankle movement.", test: "10 squats all the way down, and 3 sets of 10 split squats on each leg." },
+  PS1: { look: "A squat all the way down until your bottom is near your heels, feet flat.", test: "10 squats all the way down with your heels flat on the floor." },
   PS2: { look: "Sit down onto a box on one leg, other leg held out in front, and stand back up." },
   PS3: { look: "A one-leg squat all the way down, holding onto something with one hand." },
   PS4: { look: "Lower slowly on one leg, then stand back up on both. Coaches call this a negative pistol." },
   PS5: { look: "A one-leg squat all the way down and back up, the other leg held out in front." },
+  // Push-up
+  PU1: { look: "Standing up, hands on a wall, bending your arms until your nose nearly touches it." },
+  PU2: { look: "Hands on the edge of a table or counter, body straight, lowering your chest to the edge." },
+  PU3: { look: "Hands on a stair or low bench, body straight, lowering your chest to the edge." },
+  PU4: { look: "Hands and toes on the floor, body straight, lowering your chest almost to the floor." },
+  PU5: { look: "Normal push-ups on the floor, 5 at a time." },
+  PU6: { look: "Normal push-ups on the floor, 10 at a time." },
+  PU7: { look: "Push-ups with your hands close together under your chest. Also called diamond push-ups." },
+  // Pull-up
+  PB1: { look: "Standing in a doorway, holding the frame, leaning back and pulling yourself upright." },
+  PB2: { look: "Lying under a low bar or strong table, body straight, pulling your chest up to it. Also called Australian rows." },
+  PB3: { look: "Just hanging from a bar with straight arms." },
+  PB4: { look: "Starting with your chin over the bar and lowering yourself as slowly as you can." },
+  PB5: { look: "From a still hang, pulling until your chin is over the bar." },
+  PB6: { look: "5 pull-ups in a row from straight arms." },
+  PB7: { look: "10 pull-ups in a row from straight arms." },
+  // Dip
+  DP1: { look: "Hands on the edge of a chair behind you, feet on the floor, bending your arms to lower yourself." },
+  DP2: { look: "Holding yourself up between two bars on straight arms, feet off the floor." },
+  DP3: { look: "From straight arms on two bars, lowering yourself as slowly as you can." },
+  DP4: { look: "Lowering yourself between two bars and pushing back up." },
+  DP5: { look: "Dips between two bars, 8 at a time." },
+  // Squat
+  SQ1: { look: "Sitting down on a chair slowly and standing back up without using your hands." },
+  SQ2: { look: "Bending your knees until your thighs are level with the floor, then standing up." },
+  SQ3: { look: "One foot in front, one behind. Lower your back knee toward the floor and push back up." },
+  SQ4: { look: "A split squat with your back foot resting on a chair or step. Also called a Bulgarian split squat." },
+  // Core
+  CO1: { look: "Face down on your forearms and knees, holding your body straight." },
+  CO2: { look: "Face down on your forearms and toes, holding your body straight." },
+  CO3: { look: "On your back with your knees over your hips, lower back pressed down and shoulders lifted." },
+  CO4: { look: "On your back with your arms and straight legs lifted a little, lower back pressed down." },
 };
+
+export const INTENSITY_PLAIN: { level: Intensity; name: string; what: string }[] = [
+  { level: "easy", name: "Easy", what: "4 exercises, 2 sets each. Good for a first week or a tired day." },
+  { level: "medium", name: "Medium", what: "Up to 6 exercises, 3 sets each. Right for most people." },
+  { level: "hard", name: "Hard", what: "Up to 7 exercises, 4 sets each, starting closer to your limit." },
+];
 
 export interface Term {
   term: string;

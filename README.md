@@ -31,7 +31,7 @@ The app has to be served over HTTPS once; after that it works with no network.
 ```
 src/
   data/        skills.ts (skill library, gates, habits; edit criteria here)
-               templates.ts (Day 1 / Day 2 sessions), startingState.ts (what a new device starts with)
+               templates.ts (names of the day types; the old Day 1 / Day 2 plans, kept for devices that have them), startingState.ts (what a new device starts with)
                plain.ts (plain-language descriptions of every skill and move, and the glossary)
   engine/      pure functions + tests: progress.ts (E1-E3), gates.ts (E4),
                warnings.ts (E5-E8), dose.ts (E9), body.ts (E10), dates.ts
@@ -92,8 +92,14 @@ Defaults chosen where the spec was silent or ambiguous. All of them can be edite
 
 **Plan and UI**
 - The site opens on a welcome screen (`#/welcome`) for everyone; links to a specific screen skip it. Setup then asks for an end goal: any skill, ending at its last non-optional step, or free text. Handstand push-up ends at HSU5 (wall) or HSU8 (no wall). It replaces the spec's dated HSPU roadmap and is shown on Today and Goals.
+- Workouts are built by the app (`src/engine/session.ts`) from the goal, level, equipment, training days and past logs. `src/engine/workload.ts` sets the amounts: 50, 70 or 85% of a step's target to start (easy, medium, hard), up after a full good session, held after "too hard", and down after two misses, pain or two weeks off. Devices that already had fixed plans keep them until the person accepts the offer on Today.
+- Setup first asks whether the person already works out. If not, four screens follow: goal, equipment, current numbers, and week with intensity. If so, they first add photos of their plan and check what was read, and the last screen asks which days to give to calisthenics, with the gains and losses of each (`src/engine/dayChoice.ts`).
+- Plan photos are read on the device with Tesseract (`src/ui/readPhotos.ts`), so nothing is uploaded and no key or server is needed. `src/engine/readPlan.ts` turns the words into workouts: lists, tables and "Day 1" plans, tilted photos included. Typed plans read well; handwriting loses some words. The reader is about 7 MB, is fetched the first time it's used, and is then kept for offline use. Photos are never stored.
+- On days with calisthenics, sessions leave out muscles the person's own workout trained the day before, make up for the workout that was replaced, and do a set less of what a neighbouring day trains (`around` in `src/engine/session.ts`).
+- Setup's details: Levels are worked out from the numbers (`levelsFrom`), and which skills to train from the goal (`trainingFor`).
+- The basics (push-up, pull-up, dip, squat, core) are skills of their own that start from zero. New steps reach existing devices through `src/db/library.ts`, which never touches the person's edits or progress.
 - Template items link to library steps where one exists (Wall handstand → HS2, Crane → AB2, Planche lean → PL1, Wall HSPU negatives → HSU3, Pike push-ups → HSU1, Pseudo planche push-ups → PL2, L-sit → CP2, Elbow lever → AB4). Everything else is logged as your own exercise (reps or hold) or a checkbox.
 - Weekly habit targets: German hang 2, flexibility 3 (one per stretch), compression drills 2, hollow body 2. Wrist warm-up and handstand practice are daily.
-- A new device starts blank instead of with the spec's Appendix A: no body weight or goal weight, no progress, and all equipment unanswered until setup. The default week is Day 1 on Monday and Day 2 on Thursday, with rest on the other days. Devices that already have data keep it. Human flag stays inactive without a pole.
+- A new device starts blank instead of with the spec's Appendix A: no body weight or goal weight, no progress, and all equipment unanswered until setup. The default week is a built workout on Monday and Thursday, with rest on the other days, until setup asks for the days. Devices that already have data keep it. Human flag stays inactive without a pole.
 - Hold timer: 3 s lead-in (toggle), beeps at start and at target because you can't see the screen while inverted; screen wake lock where the browser allows.
 - Stack is the spec's default. Routing is a small hash router instead of a library, so any static host works with no rewrites.

@@ -1,15 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dayKeyOf } from "../../engine/dates";
+import { STARTING_EASIER, STRETCHES, warmUpFor, type WarmupPart } from "../../data/coach";
+import { HOW_SESSIONS_WORK } from "../../data/help";
 import { STEP_PLAIN } from "../../data/plain";
-import { levelUpStatus } from "../../engine/plain";
+import { EQUIPMENT_LABELS } from "../../data/skills";
+import { goalView } from "../../engine/goal";
+import { neighboursOf } from "../../engine/ladder";
+import { doseText, levelUpStatus } from "../../engine/plain";
 import { computeProgress, isPassed, nextUp } from "../../engine/progress";
-import type { Entry, Joint, Metric, PainFlag, SetRecord, Side, Step } from "../../engine/types";
-import { deloadTarget } from "../../engine/warnings";
-import { markHabit, saveEntries } from "../actions";
-import { FORM_3D, FormViewer, hasForm } from "../components/FormFigure";
+import { AUTO, canDo, changeText, easedText, whyText } from "../../engine/session";
+import type { Dose, Entry, Feel, Joint, Metric, PainFlag, SetRecord, Side, Step } from "../../engine/types";
+import { workload } from "../../engine/workload";
+import { markHabit, saveEntries, setFeel } from "../actions";
+import { FormViewer, hasForm } from "../components/FormFigure";
 import { HoldTimer, RestBar, unlockAudio, useWakeLock } from "../components/timers";
 import {
-  Button, ConfirmSheet, cx, Field, fmtTarget, fmtValue, isHoldMetric, isSideMetric, LinkButton, Page, Panel, Section, Stepper, Toggle,
+  Button, ConfirmSheet, cx, Field, fmtValue, isHoldMetric, isSideMetric, LinkButton, lowerFirst, Page, Panel, Section, Stepper, Toggle,
 } from "../components/ui";
 import { stepLabel, useApp, type AppData } from "../data";
 import { navigate } from "../router";
@@ -22,6 +28,15 @@ interface DraftItem {
   label: string;
   metric?: Metric;
   prescription?: string;
+  /** How much to do today. */
+  plan?: Dose;
+  /** The harder step this one was swapped in for. */
+  swappedFrom?: string;
+  /** Why it's in the session, and how the amount compares with last time. */
+  why?: string;
+  change?: string;
+  /** Moves to follow, for the warm-up and the stretches. */
+  parts?: WarmupPart[];
   habitId?: string;
   sets: SetRecord[];
   pain: PainFlag[];
@@ -45,9 +60,44 @@ const loadDraft = (): Draft | null => {
 };
 const uid = () => Math.random().toString(36).slice(2, 10);
 
-function itemForStep(data: AppData, stepId: string, metric?: Metric): DraftItem {
+/** How much of a step to do today, going by the person's level, log and chosen intensity. */
+function planFor(data: AppData, step: Step, easyWeek: boolean) {
+  return workload(step, data.entries, {
+    intensity: data.intensity, today: data.today, easyWeek, best: data.progress[step.id]?.best, bodyweightKg: data.bodyweightKg, keepUp: isPassed(data.progress[step.id]),
+  });
+}
+
+function itemForStep(data: AppData, stepId: string, metric?: Metric, easyWeek = data.deload.isDeload): DraftItem {
   const step = data.stepById.get(stepId);
-  return { key: uid(), stepId, label: stepLabel(data, stepId), metric: step?.metric ?? metric ?? "reps", sets: [], pain: [], done: false };
+  const item: DraftItem = { key: uid(), stepId, label: stepLabel(data, stepId), metric: step?.metric ?? metric ?? "reps", sets: [], pain: [], done: false };
+  if (!step) return item;
+  const w = planFor(data, step, easyWeek);
+  return { ...item, plan: { sets: w.sets, value: w.value }, change: changeText(w) };
+}
+
+/** Today's session, as built for this person, with its warm-up and stretches. */
+function builtItems(data: AppData): DraftItem[] {
+  const { items } = data.session;
+  const slots = new Set(items.map((i) => i.slot));
+  const goal = goalView(data.settings.endGoal, data.skills, data.progress)?.label;
+  const blank = { sets: [], pain: [], done: false };
+  return [
+    {
+      key: uid(), label: "Warm-up", prescription: "5 to 10 minutes", habitId: slots.has("push") || slots.has("balance") ? "PREP1" : undefined, ...blank,
+      parts: warmUpFor({ hands: slots.has("push") || slots.has("balance"), legs: slots.has("legs"), bar: data.settings.equipment.B === true }),
+    },
+    ...items.map((i) => ({
+      key: uid(), stepId: i.step.id, label: i.step.name, metric: i.step.metric, plan: { sets: i.sets, value: i.value },
+      why: [whyText(i, goal, EQUIPMENT_LABELS), easedText(i)].filter(Boolean).join(". "), change: changeText(i), ...blank,
+    })),
+    { key: uid(), label: "Stretches", prescription: "about 3 minutes", parts: [STRETCHES], ...blank },
+  ];
+}
+
+/** Warm-ups and stretches in people's own plans open into the moves too. */
+function partsFor(data: AppData, label: string): WarmupPart[] | undefined {
+  if (/warm-?up/i.test(label)) return warmUpFor({ hands: true, legs: false, bar: data.settings.equipment.B === true });
+  return /stretch/i.test(label) ? [STRETCHES] : undefined;
 }
 
 interface LevelUp {
@@ -61,6 +111,7 @@ interface Summary {
   closer: { step: Step; status: string }[];
   bests: { label: string; metric?: Metric; value: number; prev: number }[];
   saved: number;
+  workoutId: string;
 }
 
 export function LoggerScreen({ stepId, templateId }: { stepId?: string; templateId?: string }) {
@@ -76,7 +127,7 @@ export function LoggerScreen({ stepId, templateId }: { stepId?: string; template
   const start = (tplId?: string, firstStep?: string) => {
     unlockAudio();
     const tpl = data.templates.find((t) => t.id === tplId);
-    const items: DraftItem[] = tpl
+    const items: DraftItem[] = tplId === AUTO ? builtItems(data) : tpl
       ? tpl.items.map((i) => ({
           key: uid(),
           stepId: i.stepId,
@@ -84,6 +135,7 @@ export function LoggerScreen({ stepId, templateId }: { stepId?: string; template
           metric: i.stepId ? data.stepById.get(i.stepId)?.metric ?? i.metric : undefined,
           prescription: i.prescription,
           habitId: i.habitId,
+          parts: i.stepId ? undefined : partsFor(data, i.exercise),
           sets: [],
           pain: [],
           done: false,
@@ -123,32 +175,42 @@ export function LoggerScreen({ stepId, templateId }: { stepId?: string; template
 }
 
 function StartView({ onStart }: { onStart: (tpl?: string) => void }) {
-  const { templates, settings, today } = useApp();
+  const { templates, settings, today, session } = useApp();
   const todays = settings.schedule[dayKeyOf(today)];
+  const big = "block w-full rounded-2xl p-4 text-left";
   return (
-    <Page title="Log a session">
-      <Section title="From a session plan">
-        <div className="space-y-2">
-          {templates.map((t) => (
-            <button key={t.id} onClick={() => onStart(t.id)} className={cx("block w-full rounded-2xl p-4 text-left", t.id === todays ? "bg-amber text-bg" : "bg-surface")}>
-              <span className="num block text-2xl font-600">{t.name}</span>
-              <span className={cx("text-sm", t.id === todays ? "text-bg/80" : "text-mute")}>
-                {t.id === todays ? "Planned for today. " : ""}
-                {t.duration}, {t.items.length} exercises
-              </span>
-            </button>
-          ))}
-        </div>
-      </Section>
-      <Button size="lg" className="w-full" onClick={() => onStart()}>Start an empty session</Button>
-      <p className="mt-3 text-sm text-mute">Starts with nothing in it. Add any step from your skills, or your own exercise.</p>
+    <Page title="Start a workout" help="session">
+      {session.items.length > 0 && (
+        <button onClick={() => onStart(AUTO)} className={cx(big, "mb-6 bg-amber text-bg")}>
+          <span className="num block text-2xl font-600">Today's workout</span>
+          <span className="text-sm text-bg/80">Built for you: {session.items.length} exercises, about {session.minutes} minutes</span>
+        </button>
+      )}
+      {templates.length > 0 && (
+        <Section title="Your own plans">
+          <div className="space-y-2">
+            {templates.map((t) => (
+              <button key={t.id} onClick={() => onStart(t.id)} className={cx(big, "bg-surface")}>
+                <span className="num block text-2xl font-600">{t.name}</span>
+                <span className="text-sm text-mute">
+                  {t.id === todays ? "Planned for today. " : ""}
+                  {t.duration}{t.duration && ", "}{t.items.length} {t.items.length === 1 ? "exercise" : "exercises"}
+                </span>
+              </button>
+            ))}
+          </div>
+        </Section>
+      )}
+      <Button size="lg" className="w-full" onClick={() => onStart()}>Pick my own exercises</Button>
+      <p className="mt-3 text-sm text-mute">Starts empty. Add any step from your skills, or your own exercise.</p>
     </Page>
   );
 }
 
 function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft; setDraft: (d: Draft | null) => void; openStepId?: string; onFinished: (s: Summary) => void }) {
   const data = useApp();
-  const [open, setOpen] = useState<string | null>(() => draft.items.find((i) => i.stepId === openStepId)?.key ?? draft.items.find((i) => i.stepId)?.key ?? null);
+  const [open, setOpen] = useState<string | null>(() => draft.items.find((i) => i.stepId === openStepId)?.key ?? draft.items.find((i) => (i.stepId ? !i.sets.length : !i.done))?.key ?? null);
+  const [intro, setIntro] = useState(() => !data.entries.length && localStorage.getItem("calis.seenHow") !== "yes");
   const [rest, setRest] = useState<{ endsAt: number; total: number } | null>(null);
   const [picking, setPicking] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -157,6 +219,23 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
 
   const update = (key: string, fn: (i: DraftItem) => DraftItem) => setDraft({ ...draft, items: draft.items.map((i) => (i.key === key ? fn(i) : i)) });
   const logged = draft.items.filter((i) => i.stepId && i.sets.length);
+  /** Open whatever comes after an item, once it's finished. */
+  const openNext = (key: string) => {
+    const rest = draft.items.slice(draft.items.findIndex((i) => i.key === key) + 1);
+    const next = rest.find((i) => (i.stepId ? !i.sets.length : !i.done));
+    setOpen(next?.key ?? null);
+    if (next) setTimeout(() => document.getElementById(`item-${next.key}`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
+  };
+  const setEasyWeek = (v: boolean) =>
+    setDraft({
+      ...draft, deload: v,
+      items: draft.items.map((i) => {
+        const step = i.stepId ? data.stepById.get(i.stepId) : undefined;
+        if (!step || !i.plan || i.sets.length) return i;
+        const w = planFor(data, step, v);
+        return { ...i, plan: { sets: w.sets, value: w.value }, change: changeText(w) };
+      }),
+    });
   const startRest = () => setRest({ endsAt: Date.now() + data.settings.restTimerSec * 1000, total: data.settings.restTimerSec });
 
   const finish = async () => {
@@ -165,6 +244,8 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
       const e: Entry = { stepId: i.stepId!, date, sets: i.sets, workoutId: draft.id };
       const pain = i.pain.filter((p) => p.level > 0);
       if (pain.length) e.pain = pain;
+      if (i.plan) e.plan = i.plan;
+      if (i.swappedFrom) e.swappedFrom = i.swappedFrom;
       if (draft.deload) e.deload = true;
       if (i.stepId!.startsWith("free:") && i.metric) e.metric = i.metric;
       return e;
@@ -191,55 +272,61 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
     }
     await saveEntries(newEntries);
     for (const i of draft.items) if (i.habitId && (i.done || i.sets.length)) await markHabit(i.habitId);
-    onFinished({ levelUps, closer, bests, saved: newEntries.length });
+    onFinished({ levelUps, closer, bests, saved: newEntries.length, workoutId: draft.id });
   };
 
   return (
     <Page
-      title={data.templates.find((t) => t.id === draft.templateId)?.name.split(":")[0] ?? "Free session"}
-      action={<Button variant="ghost" onClick={() => setConfirmDiscard(true)}>Discard</Button>}
+      title={draft.templateId === AUTO ? "Today's workout" : data.templates.find((t) => t.id === draft.templateId)?.name.split(":")[0] ?? "Your workout"}
+      action={<Button variant="ghost" className="!px-2" onClick={() => setConfirmDiscard(true)}>Discard</Button>}
+      help="session"
     >
-      <div className="-mt-1 mb-4 flex flex-wrap gap-2">
-        <Toggle on={draft.deload} onChange={(v) => setDraft({ ...draft, deload: v })} tone="sage">
-          Easy week {draft.deload ? "on" : "off"}
-        </Toggle>
-        <Toggle
-          on={leadIn > 0}
-          onChange={(v) => {
-            const n = v ? 3 : 0;
-            setLeadIn(n);
-            localStorage.setItem("calis.leadIn", String(n));
-          }}
-        >
-          3-second countdown
-        </Toggle>
-      </div>
-      {draft.deload && <p className="mb-4 text-sm text-steel">Easy week: hold targets are halved and weighted work is skipped. These sessions don't count toward moving up a step.</p>}
+      {intro && (
+        <Panel className="mb-4 border border-amber/40">
+          <p className="mb-2 font-600">Your first session: how it works</p>
+          <ol className="mb-3 list-decimal space-y-1.5 pl-5 text-sm text-chalk/90">
+            {HOW_SESSIONS_WORK.map((t) => <li key={t}>{t}</li>)}
+          </ol>
+          <Button
+            variant="primary"
+            className="w-full"
+            onClick={() => {
+              localStorage.setItem("calis.seenHow", "yes");
+              setIntro(false);
+            }}
+          >
+            Got it
+          </Button>
+        </Panel>
+      )}
+      {draft.deload && <p className="mb-4 text-sm text-steel">Easy week: you do less so your body can recover. These sessions don't count toward moving up a step.</p>}
 
       <ul className="space-y-2">
         {draft.items.map((item) => (
-          <li key={item.key}>
+          <li key={item.key} id={`item-${item.key}`} className="scroll-mt-24">
             {item.stepId ? (
               <ExerciseItem
+                key={item.stepId}
                 item={item}
                 open={open === item.key}
-                deload={draft.deload}
                 leadIn={leadIn}
                 onToggle={() => setOpen(open === item.key ? null : item.key)}
                 onChange={(fn) => update(item.key, fn)}
                 onSet={startRest}
+                onNext={() => openNext(item.key)}
+                onSwap={(stepId) => update(item.key, (i) => ({ ...itemForStep(data, stepId, undefined, draft.deload), key: i.key, why: "Swapped for an easier one", change: undefined, swappedFrom: i.swappedFrom ?? i.stepId }))}
                 onRemove={() => setDraft({ ...draft, items: draft.items.filter((i) => i.key !== item.key) })}
               />
             ) : (
-              <button
-                onClick={() => update(item.key, (i) => ({ ...i, done: !i.done }))}
-                aria-pressed={item.done}
-                className="flex min-h-14 w-full items-center gap-3 rounded-2xl bg-surface px-4 text-left"
-              >
-                <span className={cx("flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 text-xs font-700", item.done ? "border-sage bg-sage text-bg" : "border-line")}>{item.done ? "✓" : ""}</span>
-                <span className="flex-1">{item.label}</span>
-                {item.prescription && <span className="text-sm text-mute">{item.prescription}</span>}
-              </button>
+              <TickItem
+                item={item}
+                open={open === item.key}
+                onToggle={() => setOpen(open === item.key ? null : item.key)}
+                onDone={(done) => {
+                  update(item.key, (i) => ({ ...i, done }));
+                  if (done) openNext(item.key);
+                }}
+              />
             )}
           </li>
         ))}
@@ -249,6 +336,22 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
       <Button size="lg" variant="primary" className="mt-6 w-full" disabled={!logged.length && !draft.items.some((i) => i.done)} onClick={finish}>
         Finish session{logged.length ? ` (${logged.length} logged)` : ""}
       </Button>
+      <details className="mt-6">
+        <summary className="min-h-11 cursor-pointer py-2 text-sm font-600 text-mute">Session options</summary>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Toggle on={draft.deload} onChange={setEasyWeek} tone="sage">Easy week {draft.deload ? "on" : "off"}</Toggle>
+          <Toggle
+            on={leadIn > 0}
+            onChange={(v) => {
+              const n = v ? 3 : 0;
+              setLeadIn(n);
+              localStorage.setItem("calis.leadIn", String(n));
+            }}
+          >
+            3-second countdown before holds
+          </Toggle>
+        </div>
+      </details>
       <div className={rest ? "h-20" : ""} />
 
       {picking && (
@@ -281,24 +384,71 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
 const JOINTS: Joint[] = ["wrist", "elbow", "shoulder", "other"];
 const PAIN_TEXT = ["None", "Slight", "Moderate", "Sharp"];
 
+/** The warm-up, the stretches, or anything else that is only ticked off. */
+function TickItem({ item, open, onToggle, onDone }: { item: DraftItem; open: boolean; onToggle: () => void; onDone: (done: boolean) => void }) {
+  const box = <span className={cx("flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 text-sm font-700", item.done ? "border-sage bg-sage text-bg" : "border-line")}>{item.done ? "✓" : ""}</span>;
+  if (!item.parts) {
+    return (
+      <button onClick={() => onDone(!item.done)} aria-pressed={item.done} className="flex min-h-14 w-full items-center gap-3 rounded-2xl bg-surface px-4 text-left">
+        {box}
+        <span className="flex-1">{item.label}</span>
+        {item.prescription && <span className="text-sm text-mute">{item.prescription}</span>}
+      </button>
+    );
+  }
+  return (
+    <div className="rounded-2xl bg-surface">
+      <button onClick={onToggle} aria-expanded={open} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left">
+        {box}
+        <span className="min-w-0 flex-1">
+          <span className="block font-600">{item.label}</span>
+          <span className="block text-sm text-mute">{item.prescription || "Tap to see what to do"}</span>
+        </span>
+      </button>
+      {open && (
+        <div className="px-4 pb-4">
+          {item.parts.map((part) => (
+            <div key={part.title} className="mb-3">
+              <p className="mb-1 text-sm font-600">{part.title}</p>
+              <ul className="space-y-2 text-sm">
+                {part.moves.map((m) => (
+                  <li key={m.name}><span className="font-600">{m.name}.</span> <span className="text-chalk/85">{m.how}</span></li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <Button variant="primary" size="lg" className="w-full" onClick={() => onDone(!item.done)}>{item.done ? "Not done yet" : "Done, next"}</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ExerciseItem({
-  item, open, deload, leadIn, onToggle, onChange, onSet, onRemove,
+  item, open, leadIn, onToggle, onChange, onSet, onNext, onSwap, onRemove,
 }: {
-  item: DraftItem; open: boolean; deload: boolean; leadIn: number;
-  onToggle: () => void; onChange: (fn: (i: DraftItem) => DraftItem) => void; onSet: () => void; onRemove: () => void;
+  item: DraftItem; open: boolean; leadIn: number;
+  onToggle: () => void; onChange: (fn: (i: DraftItem) => DraftItem) => void; onSet: () => void; onNext: () => void; onSwap: (stepId: string) => void; onRemove: () => void;
 }) {
   const data = useApp();
   const step = item.stepId ? data.stepById.get(item.stepId) : undefined;
   const metric = step?.metric ?? item.metric ?? "reps";
-  const target = step ? (deload ? deloadTarget(step) : step.target) : 0;
+  const plan = item.plan;
+  const target = plan?.value ?? step?.target ?? 0;
+  // The one thing to do. In someone's own plan, their words come first.
+  const todo = item.prescription || (step && plan ? doseText(step, plan) : step ? doseText(step, { sets: step.sets ?? 1, value: step.target }) : "Your own exercise");
+  const isNew = !!step && !data.entries.some((e) => e.stepId === step.id);
+  const setsDone = isSideMetric(metric) ? Math.min(item.sets.filter((s) => s.side !== "R").length, item.sets.filter((s) => s.side !== "L").length) : item.sets.length;
+  const finished = metric === "check" ? item.sets.length > 0 : !!plan && setsDone >= plan.sets;
   const [clean, setClean] = useState(true);
   const [assisted, setAssisted] = useState(false);
   const [side, setSide] = useState<Side>("L");
-  const [reps, setReps] = useState(step && !isHoldMetric(metric) && metric !== "check" ? target : 8);
+  const [reps, setReps] = useState(target || 8);
   const [kg, setKg] = useState("");
   const [manual, setManual] = useState("");
   const [painOpen, setPainOpen] = useState(item.pain.some((p) => p.level > 0));
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(isNew);
+  const [tooHard, setTooHard] = useState(false);
   const weighted = !!step?.minAddedPctBW || /pull-up|chin-up|dip/i.test(item.label);
 
   const add = (value: number, isClean = clean) => {
@@ -322,35 +472,44 @@ function ExerciseItem({
           <span className="block font-600">
             {item.label}
           </span>
-          <span className="block text-sm text-mute">
-            {step ? `Aim: ${fmtTarget(step, target)}` : item.prescription || "Your own exercise"}
-            {item.prescription && step ? `. Today's plan: ${item.prescription}` : ""}
-          </span>
+          <span className={cx("block", finished ? "text-sm text-mute" : "text-chalk/90")}>{finished && "Done: "}{todo}</span>
         </span>
-        {item.sets.length > 0 && <span className="num rounded-lg bg-raised px-2 py-1 text-lg font-600">{item.sets.length}</span>}
+        {finished ? (
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sage text-sm font-700 text-bg" aria-label="Done">✓</span>
+        ) : item.sets.length > 0 && (
+          <span className="num shrink-0 rounded-lg bg-raised px-2 py-1 text-lg font-600">{setsDone}{plan && metric !== "check" ? `/${plan.sets}` : ""}</span>
+        )}
       </button>
 
       {open && (
         <div className="px-4 pb-4">
-          {step && p && (
+          {(item.why || item.change) && (
             <p className="mb-3 text-sm text-mute">
-              {STEP_PLAIN[step.id]?.look ?? step.criterion} Your best: {p.best ? fmtValue(metric, p.best) : "none yet"}.{" "}
-              {!isPassed(p) && <span className="text-amber">{levelUpStatus(p.cleanSessionsAtTarget, data.settings.achieveAfterCleanSessions)}.</span>}
-              {p.status === "locked" && " You haven't done the earlier steps yet, but you can still log it."}
+              {item.why}{item.why && "."} {item.change && <span className="text-chalk">{item.change}.</span>}
             </p>
           )}
-          {step && hasForm(step.id) && (
+          {step && (
             <div className="mb-3">
               <button type="button" onClick={() => setShowForm((v) => !v)} aria-expanded={showForm} className="min-h-11 text-sm font-600 text-amber">
-                {showForm ? (FORM_3D ? "Hide the 3D body" : "Hide the drawing") : "Show me how it looks"}
+                {showForm ? "Hide how to do it" : "Show me how to do it"}
               </button>
-              {showForm && <FormViewer stepId={step.id} label={step.name} compact />}
+              {showForm && (
+                <>
+                  {hasForm(step.id) && <FormViewer stepId={step.id} label={step.name} compact />}
+                  <p className="mt-3 text-sm">{STEP_PLAIN[step.id]?.look ?? step.criterion}</p>
+                  {step.cues.length > 0 && (
+                    <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-chalk/90">
+                      {step.cues.map((c) => <li key={c}>{c}</li>)}
+                    </ul>
+                  )}
+                </>
+              )}
             </div>
           )}
 
           <div className="mb-3 flex flex-wrap gap-2">
             <Toggle on={clean} onChange={setClean} tone="sage">{clean ? "Good form" : "Form broke"}</Toggle>
-            {metric !== "check" && <Toggle on={assisted} onChange={setAssisted}>Had help (band, spotter)</Toggle>}
+            {metric !== "check" && <Toggle on={assisted} onChange={setAssisted}>I had help</Toggle>}
             {isSideMetric(metric) && (
               <div className="flex overflow-hidden rounded-xl border border-line" role="radiogroup" aria-label="Side">
                 {(["L", "R"] as Side[]).map((s) => (
@@ -361,6 +520,8 @@ function ExerciseItem({
               </div>
             )}
           </div>
+
+          {isNew && <p className="-mt-1 mb-3 text-xs text-mute">Tap "Good form" to switch it off if you lost the shape. Only good sets move you up.</p>}
 
           {isHoldMetric(metric) && (
             <>
@@ -412,8 +573,14 @@ function ExerciseItem({
           )}
           {item.sets.length > 0 && <p className="mt-1 text-xs text-mute">Tap a set to switch it between good form and form broke.</p>}
 
+          {finished && <Button variant="primary" size="lg" className="mt-3 w-full" onClick={onNext}>Next</Button>}
+
           <div className="mt-4 border-t border-line pt-3">
-            <Toggle on={painOpen} onChange={setPainOpen} tone="coral">Pain or discomfort</Toggle>
+            <div className="flex flex-wrap gap-2">
+              {step && !item.sets.length && <Toggle on={tooHard} onChange={setTooHard}>Too hard?</Toggle>}
+              <Toggle on={painOpen} onChange={setPainOpen} tone="coral">Something hurts</Toggle>
+            </div>
+            {tooHard && step && <Easier step={step} onSwap={onSwap} />}
             {painOpen && (
               <div className="mt-3 space-y-2">
                 {JOINTS.map((j) => (
@@ -439,9 +606,32 @@ function ExerciseItem({
               </div>
             )}
           </div>
+          {step && p && !isPassed(p) && (
+            <details className="mt-2 text-sm">
+              <summary className="min-h-11 cursor-pointer py-2.5 text-mute">When do I move up?</summary>
+              <p>
+                Do {lowerFirst(doseText(step, { sets: step.sets ?? 1, value: step.target }))} in good form, in {data.settings.achieveAfterCleanSessions} sessions.{" "}
+                {p.cleanSessionsAtTarget > 0 && <span className="text-amber">{levelUpStatus(p.cleanSessionsAtTarget, data.settings.achieveAfterCleanSessions)}.</span>} The app raises the amount bit by bit until you get there.
+              </p>
+            </details>
+          )}
           <Button variant="ghost" className="-ml-4 mt-2" onClick={onRemove}>Remove from session</Button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** An easier way to do a move, or the easier move before it. */
+function Easier({ step, onSwap }: { step: Step; onSwap: (stepId: string) => void }) {
+  const data = useApp();
+  const easier = neighboursOf(step, data.skills).easier.find((s) => canDo(s, data.skillById.get(s.skillId)!, data.settings.equipment));
+  const tip = step.regression ?? STARTING_EASIER[step.id];
+  return (
+    <div className="mt-3 space-y-2 rounded-xl bg-raised p-3 text-sm">
+      {tip && <p><span className="font-600">Make it easier:</span> {tip}</p>}
+      {easier && <Button className="w-full !bg-line" onClick={() => onSwap(easier.id)}>Swap for: {easier.name}</Button>}
+      {!tip && !easier && <p>Do fewer, and rest longer between sets.</p>}
     </div>
   );
 }
@@ -489,11 +679,44 @@ function Picker({ onPick, onClose }: { onPick: (i: DraftItem) => void; onClose: 
   );
 }
 
+const FEELS: { feel: Feel; label: string; then: string }[] = [
+  { feel: "easy", label: "Too easy", then: "Thanks. You'll get more next time." },
+  { feel: "right", label: "About right", then: "Thanks. The app will add a little where you finished every set." },
+  { feel: "hard", label: "Too hard", then: "Thanks. Nothing goes up next time, and anything you couldn't finish goes down." },
+];
+
+function HowItFelt({ workoutId }: { workoutId: string }) {
+  const [feel, setChosen] = useState<Feel>();
+  return (
+    <Panel className="mb-6">
+      <p className="mb-2 font-600">How did that feel?</p>
+      <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="How did that feel?">
+        {FEELS.map((f) => (
+          <button
+            key={f.feel}
+            role="radio"
+            aria-checked={feel === f.feel}
+            onClick={() => {
+              setChosen(f.feel);
+              void setFeel(workoutId, f.feel);
+            }}
+            className={cx("min-h-14 rounded-xl px-1 text-sm font-600", feel === f.feel ? "bg-amber text-bg" : "bg-raised")}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-sm text-mute" role="status">{FEELS.find((f) => f.feel === feel)?.then ?? "Your answer sets how much you get next time."}</p>
+    </Panel>
+  );
+}
+
 function SummaryView({ summary, onClose }: { summary: Summary; onClose: () => void }) {
   const { levelUps, closer, bests } = summary;
   return (
     <Page title={levelUps.length ? "Level up" : "Session saved"}>
-      <p className="-mt-2 mb-6 text-mute">{summary.saved} exercise{summary.saved === 1 ? "" : "s"} logged.</p>
+      <p className="-mt-2 mb-4 text-mute">{summary.saved} exercise{summary.saved === 1 ? "" : "s"} logged.</p>
+      {summary.saved > 0 && <HowItFelt workoutId={summary.workoutId} />}
       {levelUps.length > 0 && (
         <Section>
           <ul className="space-y-3">

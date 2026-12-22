@@ -20,6 +20,8 @@ export interface Skill {
   priority: Priority;
   straightArm: boolean;
   optionalSkill?: boolean;
+  /** One of the beginner ladders (push-up, pull-up, dip, squat, core) that the big skills build on. */
+  basic?: boolean;
   /** YYYY-MM-DD the user activated this skill (rule E5b "newly started"). */
   activatedOn?: string;
   steps: Step[];
@@ -48,6 +50,10 @@ export interface Step {
   requires: string[];
   cues: string[];
   regression?: string;
+  /** Can't be done without at least one of these. Unset: nothing special is needed. */
+  needs?: Equipment[];
+  /** A smaller step on the way: it counts as done once anything that builds on it is done. */
+  implied?: boolean;
   src: string;
 }
 
@@ -66,6 +72,16 @@ export interface PainFlag {
   level: 0 | 1 | 2 | 3;
 }
 
+/** How hard the person wants their sessions. */
+export type Intensity = "easy" | "medium" | "hard";
+export type Feel = "easy" | "right" | "hard";
+
+/** Sets of so many reps or seconds (per side, for one-sided moves). */
+export interface Dose {
+  sets: number;
+  value: number;
+}
+
 export interface Entry {
   id?: number;
   /** A step id, or "free:<name>" for exercises not in the skill library. */
@@ -81,6 +97,12 @@ export interface Entry {
   workoutId?: string;
   /** Metric for free exercises (library steps carry their own). */
   metric?: Metric;
+  /** What the app asked for that day, so it can tell whether to ask for more or less next time. */
+  plan?: Dose;
+  /** The harder step this was done instead of, when the person swapped it. */
+  swappedFrom?: string;
+  /** How the whole session felt, asked at the end. */
+  feel?: Feel;
   note?: string;
 }
 
@@ -133,7 +155,28 @@ export interface Settings {
   equipment: Partial<Record<Equipment, boolean | null>>;
   /** Not set until the person chooses one. */
   endGoal?: EndGoal;
+  /** Usual session level; medium when not set. */
+  intensity?: Intensity;
+  /** A different level picked for one day only. */
+  dayIntensity?: { day: string; level: Intensity };
+  /** Said no to swapping their own plans for sessions built by the app. */
+  keepOwnPlans?: boolean;
+  /** Already works out besides calisthenics. Not set until asked. */
+  worksOut?: boolean;
+  /** Their usual week of other workouts, including any on days now given to calisthenics. */
+  otherWorkouts?: OtherWorkout[];
   onboarded: boolean;
+}
+
+export type Muscle = "chest" | "shoulders" | "triceps" | "back" | "biceps" | "legs" | "core" | "cardio";
+
+/** One workout from the plan someone already follows. */
+export interface OtherWorkout {
+  id: string;
+  name: string;
+  days: DayKey[];
+  muscles: Muscle[];
+  exercises: string[];
 }
 
 export type DayKey = "Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat" | "Sun";
@@ -183,6 +226,9 @@ export interface SessionTemplate {
 export interface Profile {
   /** Not set until the person saves a weight. */
   bodyweightKg?: number;
+  pushUpMax?: number;
+  squatMax?: number;
+  plankS?: number;
   pullUpMax?: number;
   dipMax?: number;
   wallHandstandS?: number;

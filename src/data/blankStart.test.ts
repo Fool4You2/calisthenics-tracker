@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ensureSeeded, getKV, KV_PROFILE, KV_SETTINGS, resetAll, TrackerDB } from "../db/db";
 import { exportData } from "../db/backup";
 import { computeProgress, isPassed, nextUp } from "../engine/progress";
-import type { Equipment, Profile, Settings } from "../engine/types";
+import type { Equipment, Profile, Settings, Skill } from "../engine/types";
 import { EQUIPMENT_LABELS, SKILLS } from "./skills";
 import { SCHEDULE_LABELS, TEMPLATES } from "./templates";
 
@@ -39,14 +39,15 @@ describe("a brand-new device", () => {
   });
 
   it("plans two sessions with rest between them, and no gym days", async () => {
-    const { settings } = await newDevice("blank-week");
+    const { d, settings } = await newDevice("blank-week");
+    expect(await d.templates.count()).toBe(0); // no fixed plans: the app builds each session
     const week = Object.values(settings.schedule);
-    const sessions = week.flatMap((v, i) => (TEMPLATES.some((t) => t.id === v) ? [i] : []));
+    const sessions = week.flatMap((v, i) => (v === "auto" ? [i] : []));
     expect(sessions).toHaveLength(2);
     expect(sessions[1] - sessions[0]).toBeGreaterThan(1);
     expect(sessions[0] + 7 - sessions[1]).toBeGreaterThan(1);
     expect(week.filter((v) => v.startsWith("gym"))).toEqual([]);
-    for (const v of week) expect(TEMPLATES.some((t) => t.id === v) || v in SCHEDULE_LABELS, v).toBe(true);
+    for (const v of week) expect(v in SCHEDULE_LABELS, v).toBe(true);
   });
 
   it("doesn't tell anyone they can already do the elbow lever", async () => {
@@ -66,8 +67,9 @@ describe("a brand-new device", () => {
 });
 
 describe("a device that already has data", () => {
-  it("is left exactly as it was", async () => {
+  it("keeps everything the person has, and only refreshes old built-in wording", async () => {
     const { d, settings } = await newDevice("existing-device");
+    await d.templates.bulkPut(structuredClone(TEMPLATES)); // the fixed plans it came with
     // What the app used to fill in on first launch.
     await d.body.add({ date: "2026-12-14", kg: 62 });
     await d.overrides.bulkPut([{ stepId: "AB4", status: "maintenance", best: 20 }, { stepId: "CP1", status: "achieved" }]);
@@ -83,6 +85,8 @@ describe("a device that already has data", () => {
     await d.skills.update("AB", { steps: ab.steps.map((s) => (s.id === "AB4" ? { ...s, cues: ["You can already do this. Just keep it up."] } : s)) });
     const before = (await exportData(d)).data;
     await ensureSeeded(d, "2026-12-22");
+    // The old built-in tip is replaced with today's; nothing else moves.
+    (before.skills as Skill[]).find((s) => s.id === "AB")!.steps.find((s) => s.id === "AB4")!.cues = SKILLS.find((s) => s.id === "AB")!.steps.find((s) => s.id === "AB4")!.cues;
     expect((await exportData(d)).data).toEqual(before);
   });
 });

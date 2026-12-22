@@ -84,7 +84,7 @@ describe("easier and harder", () => {
     expect(neighboursOf(step("AB5"), SKILLS).harder).toEqual([]);
   });
   it("has nothing easier at the start and nothing harder at the top", () => {
-    expect(neighboursOf(step("HS1"), SKILLS).easier).toEqual([]);
+    expect(neighboursOf(step("HS0"), SKILLS).easier).toEqual([]);
     expect(neighboursOf(step("PL6"), SKILLS).harder).toEqual([]);
   });
   it("says what to do when the first step is too hard", () => {

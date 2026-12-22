@@ -94,11 +94,40 @@ export function computeProgress(
   // Pass 1: which steps count as passed (achieved, maintained, or skipped).
   const derived = new Map<string, EntryDerived>();
   const passed = new Set<string>();
+  const earned: string[] = [];
   for (const step of steps) {
     const d = deriveFromEntries(step, byStep.get(step.id) ?? [], ctx);
     derived.set(step.id, d);
     const o = ovById.get(step.id);
-    if (d.achievedOn || (o?.status && PASSED.includes(o.status)) || o?.skipped) passed.add(step.id);
+    const done = !!d.achievedOn || (!!o?.status && PASSED.includes(o.status));
+    if (done || o?.skipped) passed.add(step.id);
+    if (done) earned.push(step.id);
+  }
+
+  // Smaller steps count as done once something that builds on them is done: nobody who can do 12 pull-ups
+  // needs to be asked for their first one.
+  const seen = new Set<string>();
+  const walk = (id: string) => {
+    for (const req of stepById.get(id)?.requires ?? []) {
+      if (seen.has(req)) continue;
+      seen.add(req);
+      if (stepById.get(req)?.implied) passed.add(req);
+      if (passed.has(req)) walk(req); // a gap further down proves nothing below it
+    }
+  };
+  for (const id of earned) walk(id); // skipping a step proves nothing about the ones below it
+
+  // Already working on a step: don't send anyone back to the in-between steps under it in the same skill.
+  for (const step of steps) {
+    const working = derived.get(step.id)!.best > 0 || ovById.get(step.id)?.status === "in_progress";
+    if (!working || skills.find((s) => s.id === step.skillId)?.basic) continue;
+    for (const req of step.requires) {
+      const r = stepById.get(req);
+      if (r?.implied && r.skillId === step.skillId) {
+        passed.add(req);
+        walk(req);
+      }
+    }
   }
 
   // Pass 2: status. E2: available when every non-optional requirement is passed.
@@ -115,6 +144,7 @@ export function computeProgress(
     let status: Status;
     if (d.achievedOn) status = o?.status === "maintenance" ? "maintenance" : "achieved";
     else if (o?.status && PASSED.includes(o.status)) status = o.status;
+    else if (step.implied && passed.has(step.id) && !o?.skipped) status = "achieved";
     else if (d.count > 0) status = "in_progress";
     else if (o?.status) status = o.status;
     else status = prereqsMet ? "available" : "locked";

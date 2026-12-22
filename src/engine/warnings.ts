@@ -19,15 +19,15 @@ const SLOWER = "More goals means slower progress on each.";
 
 // ---------- E5 overload ----------
 
-/** Strength skills that count against the cap: active, and not parked or maintenance-only. */
+/** Strength skills that count against the cap: active, and not parked, maintenance-only or one of the basics. */
 export function activeStrengthSkills(skills: Skill[]): Skill[] {
-  return skills.filter((s) => s.active && s.kind === "strength" && s.priority !== "parked" && s.priority !== "maintenance");
+  return skills.filter((s) => s.active && !s.basic && s.kind === "strength" && s.priority !== "parked" && s.priority !== "maintenance");
 }
 
 /** E5a, checked before activation: would activating this skill exceed the cap? */
 export function wouldExceedCap(skills: Skill[], skillId: string, cap: number): boolean {
   const skill = skills.find((s) => s.id === skillId);
-  if (!skill || skill.kind !== "strength") return false;
+  if (!skill || skill.basic || skill.kind !== "strength") return false;
   const current = activeStrengthSkills(skills).filter((s) => s.id !== skillId).length;
   return current + 1 > cap;
 }

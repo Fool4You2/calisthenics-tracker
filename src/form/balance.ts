@@ -67,6 +67,9 @@ export function supportOf(props: Prop[], b: Body): Support | undefined {
     const q = b[j];
     if (surfaceAt(props, q[0]).some((y) => Math.abs(q[1] - y) < 10)) xs.push(q[0]);
   }
+  // Lying on your back: the hips and the bottom of the ribs rest on the floor.
+  const near = (q: Vec, d: number) => surfaceAt(props, q[0]).some((y) => Math.abs(q[1] - y) < d);
+  if (near(b.hip, 16) && near(b.chest, 28)) xs.push(b.hip[0], b.chest[0]);
   if (!xs.length) return undefined;
   return { kind: "base", lo: Math.min(...xs), hi: Math.max(...xs) };
 }
