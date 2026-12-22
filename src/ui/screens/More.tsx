@@ -1,5 +1,6 @@
 import { COACH_NOTES, WARMUP } from "../../data/coach";
 import { GLOSSARY } from "../../data/plain";
+import { weightSummary } from "../../engine/plain";
 import { FORM_3D } from "../components/FormFigure";
 import { Page } from "../components/ui";
 import { useApp } from "../data";
@@ -9,7 +10,7 @@ export function MoreScreen() {
   const { entries, bodyweightKg, settings } = useApp();
   const links = [
     { to: "/progress", title: "Progress", sub: `${entries.length} sessions logged, personal bests, how much you train each week, calendar` },
-    { to: "/body", title: "Body", sub: `${bodyweightKg ?? "–"} kg now, goal ${settings.targetWeightKg} kg` },
+    { to: "/body", title: "Body", sub: weightSummary(bodyweightKg, settings.targetWeightKg) },
     { to: "/settings", title: "Settings", sub: "Your week, session plans, targets, limits and backup" },
     { to: "/form", title: "Form guide", sub: FORM_3D ? "Every move on a moving 3D body, with the muscles it works" : "Every move drawn and moving, with the muscles it works" },
     { to: "/coach", title: "Coach's notes", sub: "A warm-up to follow, how to order a session, and how to look after your joints" },

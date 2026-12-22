@@ -384,7 +384,7 @@ function ExerciseItem({
             </div>
           )}
           {weighted && metric !== "check" && (
-            <Field label="Extra weight (kg)" hint={step?.minAddedPctBW && data.bodyweightKg ? `Aim for ${((step.minAddedPctBW / 100) * data.bodyweightKg).toFixed(1)} kg extra: ${step.minAddedPctBW}% of your ${data.bodyweightKg} kg` : undefined}>
+            <Field label="Extra weight (kg)" hint={step?.minAddedPctBW && data.bodyweightKg ? `Aim for ${((step.minAddedPctBW / 100) * data.bodyweightKg).toFixed(1)} kg extra: ${step.minAddedPctBW}% of your ${data.bodyweightKg} kg` : step?.minAddedPctBW ? `Aim for ${step.minAddedPctBW}% of your body weight. Save your weight on Today first, or the app can't tell if you reached it.` : undefined}>
               <input inputMode="decimal" value={kg} onChange={(e) => setKg(e.target.value)} placeholder="0" className="mt-3" />
             </Field>
           )}

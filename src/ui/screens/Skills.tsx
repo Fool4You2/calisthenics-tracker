@@ -42,8 +42,10 @@ function SkillCard({ skill, found = [] }: { skill: Skill; found?: Step[] }) {
               <span className="text-mute">Next: </span>
               {next.name}
             </>
-          ) : (
+          ) : done === 1 ? (
             <span className="text-sage">Every step done</span>
+          ) : (
+            <span className="text-mute">Build up other skills first</span>
           )}
         </p>
         {missingEq && (

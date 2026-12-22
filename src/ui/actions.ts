@@ -70,7 +70,7 @@ export async function logBodyweight(kg: number, date = toDay(new Date())) {
     const same = await db.body.where("date").equals(date).first();
     if (same?.id !== undefined) await db.body.update(same.id, { kg });
     else await db.body.add({ date, kg });
-    const profile = (await getKV<Profile>(KV_PROFILE)) ?? { bodyweightKg: kg };
+    const profile = (await getKV<Profile>(KV_PROFILE)) ?? {};
     await setKV(KV_PROFILE, { ...profile, bodyweightKg: kg });
   });
 }
@@ -93,7 +93,7 @@ export async function setGateManual(key: string, value: boolean) {
 }
 
 export async function saveProfile(patch: Partial<Profile>) {
-  const cur = (await getKV<Profile>(KV_PROFILE)) ?? { bodyweightKg: 62 };
+  const cur = (await getKV<Profile>(KV_PROFILE)) ?? {};
   await setKV(KV_PROFILE, { ...cur, ...patch });
 }
 

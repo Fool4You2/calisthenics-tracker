@@ -31,7 +31,7 @@ export const TEMPLATES: SessionTemplate[] = [
       { block: "Warm-up", exercise: "Hang from the bar", prescription: "2 hangs of 30 seconds", stepId: "free:Dead hang", metric: "hold_s" },
       { block: "Skills", exercise: "Crane", prescription: "3 holds of 5-10 seconds", stepId: "AB2" },
       { block: "Skills", exercise: "Wall handstand", prescription: "3 holds of 20-30 seconds", stepId: "HS2" },
-      { block: "Skills", exercise: "Elbow lever (keeping it up)", prescription: "2 holds of 15 seconds", stepId: "AB4" },
+      { block: "Skills", exercise: "Elbow lever", prescription: "2 holds of 15 seconds", stepId: "AB4" },
       { block: "Skills", exercise: "L-sit", prescription: "5 holds", stepId: "CP2" },
       { block: "Strength", exercise: "Pull-ups (with extra weight if you can)", prescription: "4 sets of 6-10", stepId: "free:Pull-ups", metric: "reps" },
       { block: "Strength", exercise: "Rows under a low bar (Australian rows)", prescription: "3 sets of 10-15", stepId: "free:Australian rows", metric: "reps" },

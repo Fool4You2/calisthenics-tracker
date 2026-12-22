@@ -4,6 +4,7 @@ import { EQUIPMENT_LABELS } from "../../data/skills";
 import { SCHEDULE_LABELS } from "../../data/templates";
 import { db } from "../../db/db";
 import { toDay } from "../../engine/dates";
+import { typedNumber as n } from "../../engine/plain";
 import { isPassed } from "../../engine/progress";
 import { DAYS, type Equipment, type Priority, type Skill } from "../../engine/types";
 import { activeStrengthSkills } from "../../engine/warnings";
@@ -16,6 +17,15 @@ import { navigate } from "../router";
 import { hasEquipment } from "./Skills";
 
 const STEPS = ["What's your end goal?", "Equipment", "Your numbers", "What to train", "Where you are now", "Your week"];
+/** Every piece of equipment, most common first, with what it is in everyday words. */
+const EQUIPMENT_CHOICES: { k: Equipment; what: string }[] = [
+  { k: "W", what: "A clear bit of wall to lean a handstand on." },
+  { k: "B", what: "A bar you can hang from." },
+  { k: "P", what: "Two short, low bars that stand on the floor." },
+  { k: "D", what: "One bar at about waist height that you can push yourself up on." },
+  { k: "R", what: "Two rings hanging on straps." },
+  { k: "V", what: "Something upright and fixed that you can grip from the side." },
+];
 const PRIORITY_CHOICES: { p: Priority; label: string }[] = [
   { p: "focus", label: "Focus" },
   { p: "secondary", label: "Training" },
@@ -35,9 +45,9 @@ export function OnboardingScreen() {
   const [equipment, setEquipment] = useState(settings.equipment);
   const [goal, setGoal] = useState(settings.endGoal);
   const [nums, setNums] = useState({
-    bodyweight: String(data.bodyweightKg ?? 62),
+    bodyweight: data.bodyweightKg !== undefined ? String(data.bodyweightKg) : "",
     pullUps: profile.pullUpMax !== undefined ? String(profile.pullUpMax) : "",
-    dips: profile.dipMax !== undefined ? String(profile.dipMax) : "12",
+    dips: profile.dipMax !== undefined ? String(profile.dipMax) : "",
     wallHs: profile.wallHandstandS !== undefined ? String(profile.wallHandstandS) : "",
     lean: profile.plancheLeanS !== undefined ? String(profile.plancheLeanS) : "",
   });
@@ -48,7 +58,6 @@ export function OnboardingScreen() {
   const [finding, setFinding] = useState<string | null>(null);
   const [showOthers, setShowOthers] = useState(false);
 
-  const n = (s: string) => (s.trim() === "" ? undefined : Number(s.replace(",", ".")));
   const inferred: { stepId: string; why: string }[] = [];
   if ((n(nums.wallHs) ?? 0) >= 30) inferred.push({ stepId: "HSU2", why: "a 30-second wall handstand" });
   if ((n(nums.pullUps) ?? 0) >= 12) inferred.push({ stepId: "OAP1", why: "12 pull-ups in a row" });
@@ -112,11 +121,14 @@ export function OnboardingScreen() {
 
       {i === 1 && (
         <Panel>
-          <p className="mb-3 text-sm text-mute">You have parallettes, a pull-up bar and a wall. What else can you use?</p>
-          {(["R", "V", "D"] as Equipment[]).map((k) => (
-            <div key={k} className="flex min-h-14 items-center justify-between gap-2">
-              <span>{EQUIPMENT_LABELS[k]}</span>
-              <div className="flex overflow-hidden rounded-xl border border-line" role="radiogroup" aria-label={EQUIPMENT_LABELS[k]}>
+          <p className="mb-3 text-sm text-mute">What can you use, at home or anywhere else you train? It's fine to have none of these. Skip any you're not sure about.</p>
+          {EQUIPMENT_CHOICES.map(({ k, what }) => (
+            <div key={k} className="flex min-h-14 items-center justify-between gap-3 py-2">
+              <span className="min-w-0">
+                <span className="block leading-tight">{EQUIPMENT_LABELS[k]}</span>
+                <span className="mt-0.5 block text-sm leading-snug text-mute">{what}</span>
+              </span>
+              <div className="flex shrink-0 overflow-hidden rounded-xl border border-line" role="radiogroup" aria-label={EQUIPMENT_LABELS[k]}>
                 {([["Yes", true], ["No", false]] as const).map(([label, val]) => (
                   <button key={label} role="radio" aria-checked={equipment[k] === val} onClick={() => setEquipment({ ...equipment, [k]: val })} className={cx("min-h-11 w-16 font-600", equipment[k] === val ? "bg-amber text-bg" : "text-mute")}>
                     {label}
@@ -125,14 +137,16 @@ export function OnboardingScreen() {
               </div>
             </div>
           ))}
-          <p className="mt-2 text-sm text-mute">Rings or a straight bar make muscle-ups and levers easier to train. Human flag needs a vertical pole or wall bars.</p>
+          <p className="mt-2 text-sm text-mute">The human flag needs an upright pole or wall bars. You can change your answers any time in Settings.</p>
         </Panel>
       )}
 
       {i === 2 && (
         <Panel>
-          <p className="mb-4 text-sm text-mute">Your best today, from memory is fine. Change anything already filled in that isn't right for you, and leave what you haven't tried blank.</p>
-          <Field label="Your body weight (kg)"><input inputMode="decimal" value={nums.bodyweight} onChange={(e) => setNums({ ...nums, bodyweight: e.target.value })} /></Field>
+          <p className="mb-4 text-sm text-mute">Your best so far. A guess from memory is fine. Leave anything you don't know or haven't tried blank.</p>
+          <Field label="Your body weight (kg)" hint="Used to work out how much extra weight to add on a few harder moves.">
+            <input inputMode="decimal" value={nums.bodyweight} placeholder="Not filled in" onChange={(e) => setNums({ ...nums, bodyweight: e.target.value })} />
+          </Field>
           <Field label="Most pull-ups in one go" hint="Start hanging with straight arms and pull until your chin is over the bar, with no swinging or kicking.">
             <input inputMode="numeric" value={nums.pullUps} placeholder="Not tested" onChange={(e) => setNums({ ...nums, pullUps: e.target.value })} />
           </Field>
@@ -248,7 +262,7 @@ export function OnboardingScreen() {
 
       {i === 5 && (
         <Panel>
-          <p className="mb-3 text-sm text-mute">What you do each day. Your two bodyweight sessions sit between gym days; change them if your week has moved.</p>
+          <p className="mb-3 text-sm text-mute">Choose what you do each day. Two sessions a week with rest days between them is a good start. Change any day to fit your week.</p>
           {DAYS.map((d) => (
             <div key={d} className="mb-2 flex items-center gap-3">
               <span className="num w-10 text-lg font-600">{d}</span>

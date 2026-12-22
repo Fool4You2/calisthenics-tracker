@@ -21,6 +21,11 @@ export function progressToTarget(startKg: number, currentKg: number, targetKg: n
   return Math.max(0, Math.min(100, pct));
 }
 
+/** Kilograms left to the goal weight, whether gaining or losing; 0 once it's reached. */
+export function kgToGoal(startKg: number, currentKg: number, targetKg: number): number {
+  return Math.max(0, targetKg >= startKg ? targetKg - currentKg : currentKg - targetKg);
+}
+
 export function pctOfBodyweight(addedKg: number, bodyweightKg: number | undefined): number | undefined {
   if (!bodyweightKg) return undefined;
   return (addedKg / bodyweightKg) * 100;

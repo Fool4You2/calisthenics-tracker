@@ -4,7 +4,7 @@ import { STEP_PLAIN } from "../../data/plain";
 import { addDays, dayKeyOf, weekStart } from "../../engine/dates";
 import { goalView } from "../../engine/goal";
 import { levelUpStatus, plainTarget, weekStreak } from "../../engine/plain";
-import { nextUp } from "../../engine/progress";
+import { nextUp, skillCompletion } from "../../engine/progress";
 import { deloadTarget } from "../../engine/warnings";
 import { logBodyweight, toggleHabit } from "../actions";
 import { GoalProgress } from "../components/GoalProgress";
@@ -94,7 +94,7 @@ export function TodayScreen() {
           ) : (
             <>
               <p className="mb-3 text-sm text-mute">
-                {scheduled?.startsWith("gym") ? "Gym lifts are tracked in your notes app. Your daily handstand practice still counts." : "No bodyweight session planned today."}
+                {scheduled?.startsWith("gym") ? "This app doesn't track gym lifts. Your daily handstand practice still counts." : "No bodyweight session planned today."}
               </p>
               <LinkButton to="/log" className="w-full">Log a free session</LinkButton>
             </>
@@ -170,8 +170,10 @@ export function TodayScreen() {
                       )}
                       {p?.best === 0 && step.metric !== "check" && STEP_PLAIN[step.id] && <span className="mt-1 block text-xs text-mute">{STEP_PLAIN[step.id].look}</span>}
                     </>
-                  ) : (
+                  ) : skillCompletion(skill, progress) === 1 ? (
                     <span className="block font-600 text-sage">Every step done</span>
+                  ) : (
+                    <span className="block text-sm text-mute">Build up other skills first</span>
                   )}
                   {dose?.tooSoon && <span className="mt-1 block text-xs text-amber">{dose.hints[dose.hints.length - 1]}</span>}
                 </a>
@@ -192,7 +194,7 @@ function QuickBodyweight() {
   const [kg, setKg] = useState("");
   const [saved, setSaved] = useState(false);
   return (
-    <Section title="Bodyweight" aside={bodyweightKg ? `Latest ${bodyweightKg} kg, goal ${settings.targetWeightKg} kg` : undefined}>
+    <Section title="Bodyweight" aside={bodyweightKg ? `Latest ${bodyweightKg} kg${settings.targetWeightKg ? `, goal ${settings.targetWeightKg} kg` : ""}` : undefined}>
       <form
         className="flex gap-2"
         onSubmit={async (e) => {

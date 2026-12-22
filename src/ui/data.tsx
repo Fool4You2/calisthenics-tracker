@@ -58,7 +58,7 @@ function useAppDataRaw(): AppData | undefined {
     const map = new Map(kv.map((r) => [r.key, r.value]));
     const settings = map.get(KV_SETTINGS) as Settings | undefined;
     if (!settings) return undefined;
-    const profile = (map.get(KV_PROFILE) as Profile) ?? { bodyweightKg: 62 };
+    const profile = (map.get(KV_PROFILE) as Profile) ?? {};
     const gateManual = (map.get(KV_GATE_MANUAL) as Record<string, boolean>) ?? {};
     const sortedSkills = [...skills].sort(bySeedOrder);
     const bodyweightKg = latestBodyweight(body, profile.bodyweightKg);

@@ -22,6 +22,18 @@ export function plainTarget(step: Step, bodyweightKg?: number, target = step.tar
   return text;
 }
 
+/** Current and goal weight in one line, leaving out whichever isn't set. */
+export function weightSummary(nowKg?: number, goalKg?: number): string {
+  if (nowKg) return `${nowKg} kg now${goalKg ? `, goal ${goalKg} kg` : ""}`;
+  return goalKg ? `Goal ${goalKg} kg, no weight saved yet` : "Save your weight and see how it changes";
+}
+
+/** A number typed into a box; undefined when it's blank or can't be read. */
+export function typedNumber(text: string): number | undefined {
+  const n = Number(text.trim().replace(",", "."));
+  return text.trim() === "" || Number.isNaN(n) ? undefined : n;
+}
+
 export interface WeekStreak {
   /** Weeks in a row that reached the session target. The week in progress counts once it's reached. */
   streak: number;

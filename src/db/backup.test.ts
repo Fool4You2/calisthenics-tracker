@@ -6,13 +6,13 @@ import { ensureSeeded, getKV, KV_SETTINGS, TrackerDB } from "./db";
 import type { Settings } from "../engine/types";
 
 describe("storage and backup", () => {
-  it("seeds once, applying the starting state", async () => {
+  it("seeds once, with nothing filled in about the person", async () => {
     const d = new TrackerDB("seed-test");
     await ensureSeeded(d, "2026-12-14");
     await ensureSeeded(d, "2026-12-15");
     expect(await d.skills.count()).toBe(SKILLS.length);
-    expect((await d.overrides.get("AB4"))?.status).toBe("maintenance");
-    expect(await d.body.count()).toBe(1);
+    expect(await d.overrides.get("AB4")).toBeUndefined();
+    expect(await d.body.count()).toBe(0);
     expect((await getKV<Settings>(KV_SETTINGS, d))?.programStartDate).toBe("2026-12-14");
   });
 

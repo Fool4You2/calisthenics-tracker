@@ -212,7 +212,7 @@ export const SKILLS: Skill[] = [
       { id: "AB1", name: "Crow (bent arms)", criterion: "3 holds of 30 seconds", metric: "hold_s", sets: 3, target: 30, cues: ["Press into the heels of your hands to tip further forward."], src: "AN, D" },
       { id: "AB2", name: "Crane (straight arms)", criterion: "3 holds of 10 seconds, building to 15 seconds", metric: "hold_s", sets: 3, target: 10, straightArm: true, cues: ["Knees high on your upper arms, back rounded, eyes a little ahead.", "Practise with a cushion in front of you."], regression: "The crow, or planche leans.", src: "U, AN" },
       { id: "AB3", name: "Crow to tucked handstand", criterion: "3 good-form goes (use a wall to be safe)", metric: "reps", target: 3, straightArm: true, extra: ["HS2"], cues: ["Helps you learn the press to handstand."], src: "AN, D" },
-      { id: "AB4", name: "Elbow lever", criterion: "2 holds of 15-20 seconds a week", metric: "hold_s", sets: 2, target: 15, requires: [], cues: ["You can already do this. Just keep it up."], src: "U" },
+      { id: "AB4", name: "Elbow lever", criterion: "2 holds of 15-20 seconds", metric: "hold_s", sets: 2, target: 15, requires: [], cues: ["Dig both elbows into your stomach, just inside your hips, then lean forward until your feet lift."], src: "U" },
       { id: "AB5", name: "One-arm elbow lever", criterion: "3 holds of 5 seconds each side", metric: "hold_s_each_side", sets: 3, target: 5, optional: true, requires: ["AB4"], cues: ["Very hard on the wrist; not a priority.", "One coach does this before the one-arm handstand weight shifts."], src: "SJ" },
     ],
   ),

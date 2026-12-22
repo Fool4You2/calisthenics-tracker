@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { COACH_NOTES, mistakesFor, SKILL_MISTAKES, STEP_MISTAKES, WARMUP } from "../data/coach";
 import { SKILL_PLAIN, STEP_PLAIN } from "../data/plain";
 import { SKILLS } from "../data/skills";
-import { levelUpStatus, plainTarget, weekStreak } from "./plain";
+import { levelUpStatus, plainTarget, typedNumber, weekStreak, weightSummary } from "./plain";
 import type { Step } from "./types";
 
 const step = (over: Partial<Step>): Step => ({
@@ -105,5 +105,26 @@ describe("coaching notes", () => {
     }
     for (const n of COACH_NOTES) for (const p of n.points) expect(p, p).toMatch(/[.!]$/);
     for (const list of Object.values({ ...SKILL_MISTAKES, ...STEP_MISTAKES })) for (const p of list) expect(p, p).toMatch(/[.!]$/);
+  });
+});
+
+describe("body weight in words", () => {
+  it("says what's known, and never prints a missing number", () => {
+    expect(weightSummary(62, 70)).toBe("62 kg now, goal 70 kg");
+    expect(weightSummary(62, undefined)).toBe("62 kg now");
+    expect(weightSummary(undefined, 70)).toBe("Goal 70 kg, no weight saved yet");
+    expect(weightSummary(undefined, undefined)).toBe("Save your weight and see how it changes");
+  });
+});
+
+describe("numbers typed into a box", () => {
+  it("reads decimals with a dot or a comma", () => {
+    expect(typedNumber("62.5")).toBe(62.5);
+    expect(typedNumber(" 62,5 ")).toBe(62.5);
+    expect(typedNumber("0")).toBe(0);
+  });
+  it("treats blank or unreadable text as not answered", () => {
+    expect(typedNumber("  ")).toBeUndefined();
+    expect(typedNumber("about ten")).toBeUndefined();
   });
 });

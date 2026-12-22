@@ -10,21 +10,25 @@ import { Button, ConfirmSheet, cx, Field, LinkButton, Page, Panel, Section } fro
 import { stepLabel, useApp } from "../data";
 import { href } from "../router";
 
-function NumberSetting({ label, value, onSave, hint, min = 0 }: { label: string; value: number; onSave: (n: number) => void; hint?: string; min?: number }) {
-  const [v, setV] = useState(String(value));
+/** A number that saves when you leave the box. With `onClear` it may be left blank. */
+function NumberSetting({ label, value, onSave, onClear, hint, min = 0 }: { label: string; value?: number; onSave: (n: number) => void; onClear?: () => void; hint?: string; min?: number }) {
+  const saved = value === undefined ? "" : String(value);
+  const [v, setV] = useState(saved);
   useEffect(() => {
-    setV(String(value));
-  }, [value]);
+    setV(saved);
+  }, [saved]);
   return (
     <Field label={label} hint={hint}>
       <input
         inputMode="decimal"
         value={v}
+        placeholder={onClear && "Not set"}
         onChange={(e) => setV(e.target.value)}
         onBlur={() => {
+          if (onClear && v.trim() === "") return onClear();
           const n = Number(v.replace(",", "."));
           if (!Number.isNaN(n) && n >= min) onSave(n);
-          else setV(String(value));
+          else setV(saved);
         }}
       />
     </Field>
@@ -89,7 +93,7 @@ export function SettingsScreen({ section }: { section?: string }) {
             <span className="min-w-0 break-words font-600">{goalView(settings.endGoal, data.skills, data.progress)?.label ?? "Not chosen yet"}</span>
             <LinkButton to="/goals" className="shrink-0">{settings.endGoal ? "Change" : "Choose"}</LinkButton>
           </div>
-          <NumberSetting label="Goal body weight (kg)" value={settings.targetWeightKg} min={30} onSave={(n) => saveSettings({ targetWeightKg: n })} />
+          <NumberSetting label="Goal body weight (kg)" value={settings.targetWeightKg} min={30} onSave={(n) => saveSettings({ targetWeightKg: n })} onClear={() => saveSettings({ targetWeightKg: undefined })} />
         </Panel>
       </Section>
 

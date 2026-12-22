@@ -126,7 +126,8 @@ export interface Settings {
   restTimerSec: number;
   achieveAfterCleanSessions: number;
   schedule: Record<DayKey, string>;
-  targetWeightKg: number;
+  /** Not set until the person chooses one. */
+  targetWeightKg?: number;
   /** Anchor for the deload cycle (YYYY-MM-DD). */
   programStartDate: string;
   equipment: Partial<Record<Equipment, boolean | null>>;
@@ -180,7 +181,8 @@ export interface SessionTemplate {
 }
 
 export interface Profile {
-  bodyweightKg: number;
+  /** Not set until the person saves a weight. */
+  bodyweightKg?: number;
   pullUpMax?: number;
   dipMax?: number;
   wallHandstandS?: number;

@@ -1,24 +1,15 @@
-// Appendix A: starting state applied on first launch; the onboarding wizard confirms or changes it.
-import type { Override, Settings } from "../engine/types";
+// What a brand-new device starts with. It says nothing about the person: their weight, equipment and
+// progress stay blank until they fill them in during setup.
+import type { Settings } from "../engine/types";
 
 export const STARTING_STATE = {
-  bodyweightKg: 62,
-  targetWeightKg: 70,
   focusSkillId: "HS",
   activeSkills: ["HS", "HSU", "PR", "PL", "AB", "CP"],
   parkedSkills: ["OA", "FL", "BL", "MU", "HFL", "OAP", "OPU", "PS"],
-  progress: {
-    AB1: { status: "in_progress", best: 15 },
-    AB2: { status: "available", best: 0 },
-    AB4: { status: "maintenance", best: 20 },
-    CP1: { status: "achieved" },
-    CP2: { status: "in_progress", best: 10 },
-    HS1: { status: "unknown" },
-    HS2: { status: "unknown" },
-  } as Record<string, Omit<Override, "stepId">>,
+  // Two sessions with rest days between them.
   schedule: {
-    Mon: "gym_upper", Tue: "cal_day1", Wed: "gym_legs", Thu: "cal_day2",
-    Fri: "gym_upper_arms", Sat: "rest", Sun: "rest",
+    Mon: "cal_day1", Tue: "rest", Wed: "rest", Thu: "cal_day2",
+    Fri: "rest", Sat: "rest", Sun: "rest",
   } as Settings["schedule"],
 };
 
@@ -30,14 +21,9 @@ export function defaultSettings(today: string): Settings {
     restTimerSec: 90,
     achieveAfterCleanSessions: 2,
     schedule: { ...STARTING_STATE.schedule },
-    targetWeightKg: STARTING_STATE.targetWeightKg,
     programStartDate: today,
-    // Parallettes, wall, pull-up bar: stated. Rings, pole, straight dip bar: unknown until onboarding.
-    equipment: { P: true, W: true, B: true, R: null, V: null, D: null },
+    // null: not answered yet.
+    equipment: { P: null, B: null, W: null, R: null, V: null, D: null },
     onboarded: false,
   };
-}
-
-export function startingOverrides(): Override[] {
-  return Object.entries(STARTING_STATE.progress).map(([stepId, o]) => ({ stepId, ...o }));
 }

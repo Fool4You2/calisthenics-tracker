@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { GATES, HABITS, SKILLS } from "../data/skills";
-import { STARTING_STATE, startingOverrides } from "../data/startingState";
+import { STARTING_STATE } from "../data/startingState";
 import { TEMPLATES } from "../data/templates";
-import { latestBodyweight, pctOfBodyweight, progressToTarget, sevenDayAverage } from "./body";
+import { kgToGoal, latestBodyweight, pctOfBodyweight, progressToTarget, sevenDayAverage } from "./body";
 import { addDays, daysBetween, weekStart } from "./dates";
 import { doseHints } from "./dose";
 import { evaluateGate, manualKey } from "./gates";
@@ -14,6 +14,16 @@ import {
 } from "./warnings";
 
 const ctx = { achieveAfterCleanSessions: 2, bodyweightKg: 62 };
+/** Someone partway in: working on the crow and L-sit, and keeping up the elbow lever. */
+const someTraining: Override[] = [
+  { stepId: "AB1", status: "in_progress", best: 15 },
+  { stepId: "AB2", status: "available", best: 0 },
+  { stepId: "AB4", status: "maintenance", best: 20 },
+  { stepId: "CP1", status: "achieved" },
+  { stepId: "CP2", status: "in_progress", best: 10 },
+  { stepId: "HS1", status: "unknown" },
+  { stepId: "HS2", status: "unknown" },
+];
 const clone = (): Skill[] => structuredClone(SKILLS);
 const step = (id: string): Step => SKILLS.flatMap((s) => s.steps).find((s) => s.id === id)!;
 const hold = (stepId: string, date: string, values: number[], clean = true, extra: Partial<Entry> = {}): Entry => ({
@@ -30,9 +40,8 @@ describe("seed data integrity", () => {
   it("every requires id exists", () => {
     for (const s of all) for (const r of s.requires) expect(ids.has(r), `${s.id} -> ${r}`).toBe(true);
   });
-  it("gates, starting state and templates reference real steps", () => {
+  it("gates and templates reference real steps", () => {
     for (const g of GATES) for (const r of [...g.requires, ...(g.recommended ?? [])]) expect(ids.has(r), r).toBe(true);
-    for (const id of Object.keys(STARTING_STATE.progress)) expect(ids.has(id), id).toBe(true);
     for (const t of TEMPLATES) for (const i of t.items) {
       if (i.stepId && !i.stepId.startsWith("free:")) expect(ids.has(i.stepId), i.stepId).toBe(true);
       if (i.habitId) expect(HABITS.some((h) => h.id === i.habitId)).toBe(true);
@@ -51,7 +60,7 @@ describe("seed data integrity", () => {
 describe("E1 achievement", () => {
   it("3 x 30 s clean in 2 sessions achieves CP2 and unlocks CP3 (acceptance)", () => {
     const entries = [hold("CP2", "2026-12-15", [30, 30, 30]), hold("CP2", "2026-12-17", [31, 30, 32])];
-    const p = computeProgress(SKILLS, entries, startingOverrides(), ctx);
+    const p = computeProgress(SKILLS, entries, someTraining, ctx);
     expect(p.CP2.status).toBe("achieved");
     expect(p.CP2.achievedOn).toContain("2026-12-17");
     expect(p.CP3.status).toBe("available");
@@ -101,15 +110,15 @@ describe("E1 achievement", () => {
     expect(p.HS2.status).toBe("available");
   });
   it("best tracks clean sets and override best", () => {
-    const p = computeProgress(SKILLS, [hold("AB1", "2026-12-01", [12, 18], true), hold("AB1", "2026-12-02", [25], false)], startingOverrides(), ctx);
+    const p = computeProgress(SKILLS, [hold("AB1", "2026-12-01", [12, 18], true), hold("AB1", "2026-12-02", [25], false)], someTraining, ctx);
     expect(p.AB1.best).toBe(18);
-    expect(computeProgress(SKILLS, [], startingOverrides(), ctx).AB1.best).toBe(15);
+    expect(computeProgress(SKILLS, [], someTraining, ctx).AB1.best).toBe(15);
   });
 });
 
 describe("E2 availability", () => {
-  it("applies Appendix A starting state", () => {
-    const p = computeProgress(SKILLS, [], startingOverrides(), ctx);
+  it("applies statuses set by hand", () => {
+    const p = computeProgress(SKILLS, [], someTraining, ctx);
     expect(p.AB1.status).toBe("in_progress");
     expect(p.AB2.status).toBe("available");
     expect(p.AB4.status).toBe("maintenance");
@@ -137,13 +146,13 @@ describe("E2 availability", () => {
     expect(both.OA1.status).toBe("available");
   });
   it("maintenance counts as passed for unlocking", () => {
-    expect(computeProgress(SKILLS, [], startingOverrides(), ctx).AB5.status).toBe("available");
+    expect(computeProgress(SKILLS, [], someTraining, ctx).AB5.status).toBe("available");
   });
 });
 
 describe("E3 next up", () => {
   it("is the first non-achieved, non-optional, unlocked step", () => {
-    const p = computeProgress(SKILLS, [], startingOverrides(), ctx);
+    const p = computeProgress(SKILLS, [], someTraining, ctx);
     const by = (id: string) => SKILLS.find((s) => s.id === id)!;
     expect(nextUp(by("AB"), p)?.id).toBe("AB1");
     expect(nextUp(by("CP"), p)?.id).toBe("CP2");
@@ -155,7 +164,7 @@ describe("E3 next up", () => {
     expect(nextUp(SKILLS.find((s) => s.id === "PL")!, computeProgress(SKILLS, [], overrides, ctx))?.id).toBe("PL5");
   });
   it("completion counts non-optional steps", () => {
-    const p = computeProgress(SKILLS, [], startingOverrides(), ctx);
+    const p = computeProgress(SKILLS, [], someTraining, ctx);
     expect(skillCompletion(SKILLS.find((s) => s.id === "CP")!, p)).toBeCloseTo(1 / 6);
   });
 });
@@ -208,9 +217,9 @@ describe("E5 overload", () => {
       hold("PL1", "2026-12-14", [10, 10, 10]), hold("PL1", "2026-12-15", [10, 10, 10]),
       hold("AB2", "2026-12-15", [10, 10, 10]), hold("AB2", "2026-12-16", [10, 10, 10]),
     ];
-    const p = computeProgress(SKILLS, e, startingOverrides(), ctx);
+    const p = computeProgress(SKILLS, e, someTraining, ctx);
     expect(straightArmWarning(SKILLS, p, today)?.skillIds?.sort()).toEqual(["AB", "PL"]);
-    const onlyOne = computeProgress(SKILLS, e.slice(0, 2), startingOverrides(), ctx);
+    const onlyOne = computeProgress(SKILLS, e.slice(0, 2), someTraining, ctx);
     expect(straightArmWarning(SKILLS, onlyOne, today)).toBeNull();
   });
   it("counts a straight-arm skill activated this week as newly started", () => {
@@ -306,7 +315,7 @@ describe("E8 regression", () => {
 });
 
 describe("E9 dose hints", () => {
-  const p = computeProgress(SKILLS, [], startingOverrides(), ctx);
+  const p = computeProgress(SKILLS, [], someTraining, ctx);
   it("technique daily, strength 24-48 h apart, 70/30 for early handstand", () => {
     const h = doseHints(SKILLS, [], p, new Date("2026-12-15T10:00:00"));
     expect(h.find((x) => x.skillId === "HS")!.hints.join(" ")).toMatch(/every day.*7 goes at the wall for every 3/s);
@@ -332,6 +341,12 @@ describe("E10 bodyweight", () => {
     expect(sevenDayAverage(bw, "2026-12-14")).toBeCloseTo(63.3);
     expect(progressToTarget(62, 66, 70)).toBe(50);
     expect(pctOfBodyweight(12.4, 62)).toBeCloseTo(20);
+  });
+  it("kg left to a goal weight, whether gaining or losing", () => {
+    expect(kgToGoal(62, 66, 70)).toBe(4);
+    expect(kgToGoal(62, 71, 70)).toBe(0);
+    expect(kgToGoal(90, 85, 80)).toBe(5);
+    expect(kgToGoal(90, 79, 80)).toBe(0);
   });
 });
 
