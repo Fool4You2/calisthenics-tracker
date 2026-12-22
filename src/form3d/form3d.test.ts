@@ -2,7 +2,8 @@ import { Matrix4, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { MUSCLE_INFO, type Muscle } from "../form/muscles";
 import { FORM } from "../form/poses";
-import { resolve } from "../form/skeleton";
+import { timeline } from "../form/motion";
+import { resolve, type Body } from "../form/skeleton";
 import { parseBody } from "./bodyData";
 import { unpack } from "./pack";
 import { holdsFor } from "./holds";
@@ -37,8 +38,8 @@ describe.skipIf(!HAVE_MODEL)("the 3D body", () => {
   });
 
   it("never moves a foot with a hand, or a hand with a leg", () => {
-    const arm = new Set(BONES.flatMap((b, i) => (/^(arm|fore|hand|fing)/.test(b) ? [i] : [])));
-    const leg = new Set(BONES.flatMap((b, i) => (/^(thigh|shin|foot)/.test(b) ? [i] : [])));
+    const arm = new Set(BONES.flatMap((b, i) => (/^(sh\d|pit|arm|el\d|fore|hand|fing)/.test(b) ? [i] : [])));
+    const leg = new Set(BONES.flatMap((b, i) => (/^(hp|thigh|kn|shin|foot)/.test(b) ? [i] : [])));
     for (let i = 0; i < n; i++) {
       const y = P[i * 3 + 1];
       for (let k = 0; k < 4; k++) {
@@ -64,9 +65,11 @@ describe.skipIf(!HAVE_MODEL)("the 3D body", () => {
 });
 
 /** Skin the body on the CPU for a set of bone matrices. */
-function skinned(mats: Float32Array) {
-  const out = new Float32Array(P.length);
-  for (let i = 0; i < n; i++) {
+function skinned(mats: Float32Array, only?: number[]) {
+  const count = only?.length ?? n;
+  const out = new Float32Array(count * 3);
+  for (let v = 0; v < count; v++) {
+    const i = only ? only[v] : v;
     let x = 0, y = 0, z = 0;
     for (let k = 0; k < 4; k++) {
       const w = skin.weight[i * 4 + k];
@@ -77,9 +80,9 @@ function skinned(mats: Float32Array) {
       y += w * (mats[o + 1] * px + mats[o + 5] * py + mats[o + 9] * pz + mats[o + 13]);
       z += w * (mats[o + 2] * px + mats[o + 6] * py + mats[o + 10] * pz + mats[o + 14]);
     }
-    out[i * 3] = x;
-    out[i * 3 + 1] = y;
-    out[i * 3 + 2] = z;
+    out[v * 3] = x;
+    out[v * 3 + 1] = y;
+    out[v * 3 + 2] = z;
   }
   return out;
 }
@@ -91,7 +94,7 @@ describe.skipIf(!HAVE_MODEL)("posing the 3D body", () => {
     const I = body.index;
     for (const { id, anim, body: b } of poses) {
       const holds = holdsFor(b, anim.props);
-      const mats = poseRig(b, { wide: anim.view === "front", hold: holds.hold, grips: holds.grips });
+      const mats = poseRig(b, { wide: anim.view === "front", hold: holds.hold, grips: holds.grips, sure: holds.sure });
       for (const v of mats) expect(Number.isFinite(v), id).toBe(true);
       const out = skinned(mats);
       let worst = 0;
@@ -112,9 +115,9 @@ describe.skipIf(!HAVE_MODEL)("posing the 3D body", () => {
     for (const { id, anim, body: b } of poses) {
       if (anim.view !== "front") continue;
       const holds = holdsFor(b, anim.props);
-      const mats = poseRig(b, { wide: true, hold: holds.hold, grips: holds.grips });
+      const mats = poseRig(b, { wide: true, hold: holds.hold, grips: holds.grips, sure: holds.sure });
       for (const [side, joint] of [[1, "wrist"], [0, "wrist2"]] as const) {
-        const m = new Matrix4().fromArray(mats, BONES.indexOf(`hand${side}`) * 16);
+        const m = new Matrix4().fromArray(mats, BONES.indexOf(`hand_${side}`) * 16);
         const at = new Vector3(side ? -wrist.x : wrist.x, wrist.y, wrist.z).applyMatrix4(m);
         const want = new Vector3(b[joint][0], -b[joint][1], b.z[joint]);
         // Hands closing round a pole slide onto it, so allow a little more there.
@@ -127,13 +130,69 @@ describe.skipIf(!HAVE_MODEL)("posing the 3D body", () => {
     for (const { id, anim, body: b } of poses) {
       if (!anim.props.some((p) => p.kind === "floor")) continue;
       const holds = holdsFor(b, anim.props);
-      const out = skinned(poseRig(b, { wide: anim.view === "front", hold: holds.hold, grips: holds.grips }));
+      const out = skinned(poseRig(b, { wide: anim.view === "front", hold: holds.hold, grips: holds.grips, sure: holds.sure }));
       let low = Infinity;
       for (let i = 1; i < out.length; i += 3) low = Math.min(low, out[i]);
       // Skin presses into the floor a little where it touches; a head or knee through it is a mistake.
       expect(low, id).toBeGreaterThan(-1.6);
     }
   }, 60_000);
+
+  it("never jumps while moving: skin goes no faster than the body carrying it", () => {
+    // A spread of points all over the body is enough to see a joint flip.
+    const some = Array.from({ length: Math.floor(n / 97) }, (_, i) => i * 97);
+    const joints = ["wrist", "wrist2", "elbow", "elbow2", "knee", "knee2", "ankle", "ankle2", "head", "hip"] as const;
+    for (const [id, anim] of Object.entries(FORM)) {
+      const tl = timeline(anim);
+      const steps = Math.round(tl.total * 40);
+      let last: Float32Array | undefined, was: Body | undefined;
+      for (let s = 0; s <= steps; s++) {
+        const b = tl.at((tl.total * s) / steps).body;
+        const holds = holdsFor(b, anim.props);
+        const now = skinned(poseRig(b, { wide: anim.view === "front", hold: holds.hold, grips: holds.grips, sure: holds.sure }), some);
+        if (last && was) {
+          const from = was;
+          const carried = Math.max(...joints.map((j) => Math.hypot(b[j][0] - from[j][0], b[j][1] - from[j][1], b.z[j] - from.z[j])));
+          let worst = 0;
+          for (let k = 0; k < now.length; k += 3) worst = Math.max(worst, Math.hypot(now[k] - last[k], now[k + 1] - last[k + 1], now[k + 2] - last[k + 2]));
+          expect(worst, `${id} at ${((tl.total * s) / steps).toFixed(2)}s`).toBeLessThan(1.5 * carried + 5);
+        }
+        last = now;
+        was = b;
+      }
+    }
+  }, 60_000);
+
+  it("keeps bent elbows, knees and hips full instead of caving in", () => {
+    // Skin near each joint, on the outside of its bend: the point of the elbow, the kneecap, the buttock.
+    const spots = [
+      { name: "elbow", bone: "el2", at: [-0.37, 0.28, -0.045], side: -1 },
+      { name: "knee", bone: "kn2", at: [-0.142, -0.43, -0.02], side: 1 },
+      { name: "hip", bone: "hp2", at: [-0.095, -0.04, -0.005], side: -1 },
+    ].map((j) => ({
+      ...j,
+      skin: Array.from({ length: n }, (_, i) => i).filter((i) => {
+        const d = [P[i * 3] - j.at[0], P[i * 3 + 1] - j.at[1], P[i * 3 + 2] - j.at[2]];
+        return Math.abs(d[0]) < 0.06 && Math.abs(d[1]) < 0.05 && d[2] * j.side > 0.02 && d[2] * j.side < 0.2;
+      }),
+    }));
+    for (const j of spots) expect(j.skin.length, j.name).toBeGreaterThan(20);
+    for (const { id, anim, body: b } of poses) {
+      const holds = holdsFor(b, anim.props);
+      const mats = poseRig(b, { wide: anim.view === "front", hold: holds.hold, grips: holds.grips, sure: holds.sure });
+      for (const j of spots) {
+        const m = new Matrix4().fromArray(mats, BONES.indexOf(`${j.bone}_0` as (typeof BONES)[number]) * 16);
+        const centre = new Vector3(j.at[0], j.at[1], j.at[2]).applyMatrix4(m);
+        const out = skinned(mats, j.skin);
+        let kept = 0;
+        j.skin.forEach((i, k) => {
+          const rest = Math.hypot(P[i * 3] - j.at[0], P[i * 3 + 1] - j.at[1], P[i * 3 + 2] - j.at[2]) * S;
+          kept += Math.hypot(out[k * 3] - centre.x, out[k * 3 + 1] - centre.y, out[k * 3 + 2] - centre.z) / rest;
+        });
+        expect(kept / j.skin.length, `${id} ${j.name}`).toBeGreaterThan(0.8);
+      }
+    }
+  });
 
   it("closes the hands round the bar when hanging and lays them flat on the floor", () => {
     const hang = resolve(FORM.FL1.frames[0].p).body;

@@ -219,7 +219,7 @@ class Engine {
     const wide = anim.view === "front";
     const holds = holdsFor(body, anim.props);
     const hands: { at: THREE.Vector3; palm: THREE.Vector3; dir: THREE.Vector3 }[] = [];
-    poseRig(body, { wide, hold: holds.hold, grips: holds.grips, breath: shot.breath, hands }, this.mats);
+    poseRig(body, { wide, hold: holds.hold, grips: holds.grips, sure: holds.sure, breath: shot.breath, hands }, this.mats);
     this.bones.forEach((b, i) => b.matrixWorld.fromArray(this.mats, i * 16));
     const lit = new Set(shot.lit);
     const help = new Set(shot.help);
@@ -259,7 +259,8 @@ class Engine {
     const size = r.getSize(new THREE.Vector2());
     if (size.x < w || size.y < h) r.setSize(Math.max(size.x, w), Math.max(size.y, h), false);
     const full = r.getSize(new THREE.Vector2());
-    this.stage(shot);
+    const set = this.stage(shot);
+    if (set.grid) set.grid.visible = shot.pitch >= 0;
     this.aim(shot, w / h);
     r.shadowMap.enabled = !!shot.shadows;
     r.setViewport(0, 0, w, h);
@@ -322,6 +323,8 @@ class Engine {
 // ---------- props ----------
 interface PropSet {
   group: THREE.Group;
+  /** The floor's lines, which would draw over the body when seen from underneath. */
+  grid?: THREE.Object3D;
   update: (body: Body, hands: { at: THREE.Vector3; palm: THREE.Vector3; dir: THREE.Vector3 }[], grips: ReturnType<typeof holdsFor>["grips"]) => void;
 }
 
@@ -329,6 +332,7 @@ const std = (color: number, opts: THREE.MeshStandardMaterialParameters = {}) => 
 
 function buildProps(props: Prop[]): PropSet {
   const group = new THREE.Group();
+  let lines: THREE.Object3D | undefined;
   const updates: PropSet["update"][] = [];
   const metal = std(COL.metal, { roughness: 0.32, metalness: 0.7 });
   const prop = std(COL.prop);
@@ -356,6 +360,7 @@ function buildProps(props: Prop[]): PropSet {
         gm.transparent = true;
         gm.opacity = 0.45;
         group.add(grid);
+        lines = grid;
         break;
       }
       case "wall": {
@@ -467,7 +472,7 @@ function buildProps(props: Prop[]): PropSet {
           const i = grips[0]?.axis.y === 1 && !grips[0].at ? 0 : 1;
           const h = hands[i];
           if (!h) return;
-          const from = new THREE.Vector3(p.x, -p.y1, 0);
+          const from = new THREE.Vector3(p.x, -p.y1, h.at.z); // straight up from the hand
           const to = h.at.clone().addScaledVector(new THREE.Vector3(0, -1, 0), 12);
           towel.position.copy(from).add(to).multiplyScalar(0.5);
           towel.scale.set(1, from.distanceTo(to), 1);
@@ -495,7 +500,7 @@ function buildProps(props: Prop[]): PropSet {
       }
     }
   }
-  return { group, update: (b, h, g) => updates.forEach((u) => u(b, h, g)) };
+  return { group, grid: lines, update: (b, h, g) => updates.forEach((u) => u(b, h, g)) };
 }
 
 let engine: Promise<Engine> | undefined;

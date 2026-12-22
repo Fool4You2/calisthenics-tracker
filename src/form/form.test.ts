@@ -6,7 +6,7 @@ import { FORM } from "./poses";
 import { anatomy, regionsFor } from "./anatomy";
 import { shoutsFor, skillOf, wrap } from "./fun";
 import { boundsOf, effortOf, timeline, viewsFor } from "./motion";
-import { angleTo, blend, dir, flow, jointsOf, lerpAngle, project, reach, resolve, swing, type Pose } from "./skeleton";
+import { angleTo, blend, dir, ELBOW_FOLD, KNEE_FOLD, flow, jointsOf, lerpAngle, project, reach, resolve, swing, type Pose } from "./skeleton";
 
 const close = (a: number, b: number, tol = 0.01) => expect(Math.abs(a - b)).toBeLessThan(tol);
 
@@ -24,12 +24,13 @@ describe("skeleton", () => {
     close(b.wrist[1], -4);
     close(b.hip[1], -4 - 57 - 50);
   });
-  it("reaches a target with the joint on the chosen side", () => {
-    const r = reach([0, 0], [0, 40], 30, 30, [1, 0], 1);
-    const knee = [Math.sin((r.upper * Math.PI) / 180) * 30, 0];
-    expect(knee[0]).toBeGreaterThan(0);
+  it("reaches a target with the joint folding the way it's told", () => {
+    // Facing right, reaching straight down: a knee points forward, an elbow back.
+    const r = reach([0, 0], [0, 40], 30, 30, KNEE_FOLD);
+    expect(Math.sin((r.upper * Math.PI) / 180) * 30).toBeGreaterThan(0);
+    expect(Math.sin((reach([0, 0], [0, 40], 30, 30, ELBOW_FOLD).upper * Math.PI) / 180) * 30).toBeLessThan(0);
     expect(r.short).toBe(0);
-    expect(reach([0, 0], [0, 100], 30, 30, [1, 0], 1).short).toBeCloseTo(40);
+    expect(reach([0, 0], [0, 100], 30, 30, ELBOW_FOLD).short).toBeCloseTo(40);
   });
   it("blends angles the short way round", () => {
     expect(lerpAngle(350, 10, 0.5)).toBeCloseTo(360);

@@ -71,17 +71,18 @@ export interface Pose {
   arm2To?: Vec;
   legTo?: Vec;
   leg2To?: Vec;
-  /** Which way bent elbows/knees point when reaching: toward the chest side ("front") or away ("back"). */
-  elbows?: "front" | "back";
-  knees?: "front" | "back";
   /** Degrees each limb swings out sideways, away from the body's middle (side view only). */
   spread?: { arm?: number; arm2?: number; leg?: number; leg2?: number };
   /** Degrees the upper body bends back at the bottom of the ribs: + arched, - rounded/hollow. `torso` is the lower back's angle. */
   bend?: number;
   /** Shoulder blades, each -1 to 1: `pro` forward round the ribs (+) or squeezed back (-); `up` shrugged (+) or pulled down (-). */
   scap?: { pro?: number; up?: number };
-  /** Degrees each forearm (and hand) tips toward the camera, out of the drawing's flat plane: a forearm on the floor pointing at you. */
-  toward?: { arm?: number; arm2?: number };
+  /**
+   * Degrees a limb tips toward the camera, out of the drawing's flat plane: `arm` the forearm (and
+   * hand), `upper` the upper arm, `leg` the thigh, `shin` the shin (and foot). Knees tucked to the
+   * chest point at you from the front. Past 90, a part comes back the other way.
+   */
+  toward?: Partial<Record<"arm" | "arm2" | "upper" | "upper2" | "leg" | "leg2" | "shin" | "shin2", number>>;
 }
 
 export interface Angles {
@@ -92,8 +93,8 @@ export interface Angles {
   spA: number; spA2: number; spL: number; spL2: number;
   /** Spine bend (degrees) and shoulder blades (-1 to 1). */
   bend: number; pro: number; up: number;
-  /** Forearms tipped toward the camera, degrees. */
-  tA: number; tA2: number;
+  /** Forearms, upper arms, thighs and shins tipped toward the camera, degrees. */
+  tA: number; tA2: number; tU: number; tU2: number; tT: number; tT2: number; tS: number; tS2: number;
 }
 
 export type Root = "s1" | "s2" | "h1" | "h2";
@@ -106,9 +107,9 @@ export interface Body extends Record<Joint, Vec> {
   z: Record<Joint | Root, number>;
 }
 
-const ANGLE_KEYS = ["torso", "head", "ua", "fa", "hand", "ua2", "fa2", "hand2", "th", "sh", "foot", "th2", "sh2", "foot2", "spA", "spA2", "spL", "spL2", "bend", "pro", "up", "tA", "tA2"] as const;
+const ANGLE_KEYS = ["torso", "head", "ua", "fa", "hand", "ua2", "fa2", "hand2", "th", "sh", "foot", "th2", "sh2", "foot2", "spA", "spA2", "spL", "spL2", "bend", "pro", "up", "tA", "tA2", "tU", "tU2", "tT", "tT2", "tS", "tS2"] as const;
 /** Angles that are really amounts: blended straight, not the short way round a circle. */
-const AMOUNTS = new Set<string>(["bend", "pro", "up", "spA", "spA2", "spL", "spL2", "tA", "tA2"]);
+const AMOUNTS = new Set<string>(["bend", "pro", "up", "spA", "spA2", "spL", "spL2", "tA", "tA2", "tU", "tU2", "tT", "tT2", "tS", "tS2"]);
 
 function anglesOf(p: Pose): Angles {
   const arm2 = p.arm2 ?? p.arm;
@@ -126,6 +127,9 @@ function anglesOf(p: Pose): Angles {
     spL: p.spread?.leg ?? 0, spL2: p.spread?.leg2 ?? p.spread?.leg ?? 0,
     bend: p.bend ?? 0, pro: p.scap?.pro ?? 0, up: p.scap?.up ?? 0,
     tA: p.toward?.arm ?? 0, tA2: p.toward?.arm2 ?? p.toward?.arm ?? 0,
+    tU: p.toward?.upper ?? 0, tU2: p.toward?.upper2 ?? p.toward?.upper ?? 0,
+    tT: p.toward?.leg ?? 0, tT2: p.toward?.leg2 ?? p.toward?.leg ?? 0,
+    tS: p.toward?.shin ?? 0, tS2: p.toward?.shin2 ?? p.toward?.shin ?? 0,
   };
 }
 
@@ -168,34 +172,37 @@ export function layout(a: Angles, hip: Vec, wide = false): Body {
   const flat = (sp: number) => (wide ? 1 : Math.cos(sp * RAD));
   const out = (sp: number) => (wide ? 0 : Math.sin(sp * RAD));
   const kA = flat(a.spA), kA2 = flat(a.spA2), kL = flat(a.spL), kL2 = flat(a.spL2);
-  // A forearm tipped toward the camera is seen shortened too, the rest of it coming at you.
-  const cT = Math.cos(a.tA * RAD), cT2 = Math.cos(a.tA2 * RAD);
-  const sT = Math.sin(a.tA * RAD), sT2 = Math.sin(a.tA2 * RAD);
-  const elbow = add(s1, scale(dir(a.ua), LEN.upperArm * kA));
+  // A part tipped toward the camera is seen shortened too, the rest of it coming at you.
+  const cos = (t: number) => Math.cos(t * RAD), sin = (t: number) => Math.sin(t * RAD);
+  const cT = cos(a.tA), cT2 = cos(a.tA2), sT = sin(a.tA), sT2 = sin(a.tA2);
+  const uz = LEN.upperArm * sin(a.tU), uz2 = LEN.upperArm * sin(a.tU2);
+  const tz = LEN.thigh * sin(a.tT), tz2 = LEN.thigh * sin(a.tT2);
+  const sz = LEN.shin * sin(a.tS), sz2 = LEN.shin * sin(a.tS2);
+  const elbow = add(s1, scale(dir(a.ua), LEN.upperArm * kA * cos(a.tU)));
   const wrist = add(elbow, scale(dir(a.fa), LEN.foreArm * kA * cT));
-  const elbow2 = add(s2, scale(dir(a.ua2), LEN.upperArm * kA2));
+  const elbow2 = add(s2, scale(dir(a.ua2), LEN.upperArm * kA2 * cos(a.tU2)));
   const wrist2 = add(elbow2, scale(dir(a.fa2), LEN.foreArm * kA2 * cT2));
-  const knee = add(h1, scale(dir(a.th), LEN.thigh * kL));
-  const ankle = add(knee, scale(dir(a.sh), LEN.shin * kL));
-  const knee2 = add(h2, scale(dir(a.th2), LEN.thigh * kL2));
-  const ankle2 = add(knee2, scale(dir(a.sh2), LEN.shin * kL2));
+  const knee = add(h1, scale(dir(a.th), LEN.thigh * kL * cos(a.tT)));
+  const ankle = add(knee, scale(dir(a.sh), LEN.shin * kL * cos(a.tS)));
+  const knee2 = add(h2, scale(dir(a.th2), LEN.thigh * kL2 * cos(a.tT2)));
+  const ankle2 = add(knee2, scale(dir(a.sh2), LEN.shin * kL2 * cos(a.tS2)));
   const zS = wide ? 0 : SHOULDER_HALF;
   const zH = wide ? 0 : HIP_HALF;
   const oA = out(a.spA), oA2 = -out(a.spA2), oL = out(a.spL), oL2 = -out(a.spL2);
   const z = {
     hip: 0, chest: 0, shoulder: 0, head: 0,
     s1: zS, s2: -zS, h1: zH, h2: -zH,
-    elbow: zS + oA * LEN.upperArm, wrist: zS + oA * ARM + sT * LEN.foreArm, handTip: zS + oA * (ARM + LEN.hand) + sT * (LEN.foreArm + LEN.hand),
-    elbow2: -zS + oA2 * LEN.upperArm, wrist2: -zS + oA2 * ARM + sT2 * LEN.foreArm, handTip2: -zS + oA2 * (ARM + LEN.hand) + sT2 * (LEN.foreArm + LEN.hand),
-    knee: zH + oL * LEN.thigh, ankle: zH + oL * LEG, toe: zH + oL * (LEG + LEN.foot),
-    knee2: -zH + oL2 * LEN.thigh, ankle2: -zH + oL2 * LEG, toe2: -zH + oL2 * (LEG + LEN.foot),
+    elbow: zS + oA * LEN.upperArm + uz, wrist: zS + oA * ARM + uz + sT * LEN.foreArm, handTip: zS + oA * (ARM + LEN.hand) + uz + sT * (LEN.foreArm + LEN.hand),
+    elbow2: -zS + oA2 * LEN.upperArm + uz2, wrist2: -zS + oA2 * ARM + uz2 + sT2 * LEN.foreArm, handTip2: -zS + oA2 * (ARM + LEN.hand) + uz2 + sT2 * (LEN.foreArm + LEN.hand),
+    knee: zH + oL * LEN.thigh + tz, ankle: zH + oL * LEG + tz + sz, toe: zH + oL * (LEG + LEN.foot) + tz + sz + sin(a.tS) * LEN.foot,
+    knee2: -zH + oL2 * LEN.thigh + tz2, ankle2: -zH + oL2 * LEG + tz2 + sz2, toe2: -zH + oL2 * (LEG + LEN.foot) + tz2 + sz2 + sin(a.tS2) * LEN.foot,
   };
   return {
     angles: a, hip, chest, shoulder, s1, s2, h1, h2, head, z,
     elbow, wrist, handTip: add(wrist, scale(dir(a.hand), LEN.hand * kA * cT)),
     elbow2, wrist2, handTip2: add(wrist2, scale(dir(a.hand2), LEN.hand * kA2 * cT2)),
-    knee, ankle, toe: add(ankle, scale(dir(a.foot), LEN.foot * kL)),
-    knee2, ankle2, toe2: add(ankle2, scale(dir(a.foot2), LEN.foot * kL2)),
+    knee, ankle, toe: add(ankle, scale(dir(a.foot), LEN.foot * kL * cos(a.tS))),
+    knee2, ankle2, toe2: add(ankle2, scale(dir(a.foot2), LEN.foot * kL2 * cos(a.tS2))),
   };
 }
 
@@ -229,54 +236,50 @@ export function project(b: Body, yaw: number, pitch = 0): Projected {
   return out;
 }
 
+/** Which way a joint folds, as the sign of (lower angle - upper angle) in a side view: elbows forward, knees back. */
+export const ELBOW_FOLD = -1;
+export const KNEE_FOLD = 1;
+
 /**
- * Two-bone reach: angles for (upper, lower) so the end lands on `target`.
- * `side` picks which way the middle joint points: +1 toward `normal`, -1 away from it.
- * Also returns the shortfall when the target is out of reach.
+ * Two-bone reach: angles for (upper, lower) so the end lands on `target`, the middle joint folding
+ * the way `fold` says. Also returns the shortfall when the target is out of reach.
  */
-export function reach(root: Vec, target: Vec, a: number, b: number, normal: Vec, side: 1 | -1): { upper: number; lower: number; short: number } {
+export function reach(root: Vec, target: Vec, a: number, b: number, fold: 1 | -1): { upper: number; lower: number; short: number } {
   const d0 = dist(root, target);
   const d = Math.min(Math.max(d0, Math.abs(a - b) + 0.01), a + b - 0.01);
-  const base = angleTo(root, target);
   const cosPhi = (a * a + d * d - b * b) / (2 * a * d);
   const phi = Math.acos(Math.max(-1, Math.min(1, cosPhi))) / RAD;
-  const pick = [base + phi, base - phi].map((u) => {
-    const j = add(root, scale(dir(u), a));
-    const s = (j[0] - root[0]) * normal[0] + (j[1] - root[1]) * normal[1] - ((target[0] - root[0]) * normal[0] + (target[1] - root[1]) * normal[1]) / 2;
-    return { u, s, j };
-  });
-  const best = side > 0 ? (pick[0].s >= pick[1].s ? pick[0] : pick[1]) : pick[0].s <= pick[1].s ? pick[0] : pick[1];
-  return { upper: norm(best.u), lower: angleTo(best.j, target), short: Math.max(0, d0 - (a + b)) };
+  const upper = norm(angleTo(root, target) - fold * phi);
+  return { upper, lower: angleTo(add(root, scale(dir(upper), a)), target), short: Math.max(0, d0 - (a + b)) };
 }
 
-type Targets = Pick<Pose, "armTo" | "arm2To" | "legTo" | "leg2To" | "elbows" | "knees"> & {
-  /** Per-limb bend direction, overriding `elbows`/`knees`: +1 toward the chest side, -1 away. */
-  sides?: Partial<Record<"arm" | "arm2" | "leg" | "leg2", 1 | -1>>;
-};
+type Targets = Pick<Pose, "armTo" | "arm2To" | "legTo" | "leg2To">;
 
-/** Bend limbs to their reach targets. Knees bend toward the chest side, elbows away from it, unless told otherwise. */
+/**
+ * Bend limbs to their reach targets. From the side, elbows and knees fold the one way they can.
+ * From the front, they point out, away from the body's middle.
+ */
 function solveLimbs(a: Angles, hip: Vec, t: Targets, wide: boolean): { angles: Angles; short: number } {
   const out = { ...a };
   let short = 0;
-  const front = dir(upperAngle(a) + 90);
-  const frontHip = dir(a.torso + 90);
   const { s1, s2, h1, h2 } = roots(a, hip, wide);
-  const elbow: 1 | -1 = t.elbows === "front" ? 1 : -1;
-  const knee: 1 | -1 = t.knees === "back" ? -1 : 1;
-  const limb = (target: Vec | undefined, root: Vec, l1: number, l2: number, side: 1 | -1, k1: keyof Angles, k2: keyof Angles, sp: number, normal: Vec) => {
+  const limb = (target: Vec | undefined, root: Vec, l1: number, l2: number, fold: 1 | -1, k1: keyof Angles, k2: keyof Angles, sp: number, outward: Vec) => {
     if (!target) return;
     // A limb spread sideways reaches with its side-view (shortened) length.
     const k = wide ? 1 : Math.cos(sp * RAD);
-    const r = reach(root, target, l1 * k, l2 * k, normal, side);
+    // Folding +1 puts the middle joint to the left of the line from root to target.
+    const line = sub(target, root);
+    const side = wide ? (line[1] * outward[0] - line[0] * outward[1] >= 0 ? 1 : -1) : fold;
+    const r = reach(root, target, l1 * k, l2 * k, side);
     out[k1] = r.upper;
     out[k2] = r.lower;
     short = Math.max(short, r.short);
   };
-  const sd = t.sides ?? {};
-  limb(t.armTo, s1, LEN.upperArm, LEN.foreArm, sd.arm ?? elbow, "ua", "fa", a.spA, front);
-  limb(t.arm2To, s2, LEN.upperArm, LEN.foreArm, sd.arm2 ?? elbow, "ua2", "fa2", a.spA2, front);
-  limb(t.legTo, h1, LEN.thigh, LEN.shin, sd.leg ?? knee, "th", "sh", a.spL, frontHip);
-  limb(t.leg2To, h2, LEN.thigh, LEN.shin, sd.leg2 ?? knee, "th2", "sh2", a.spL2, frontHip);
+  const near = dir(upperAngle(a) + 90), nearHip = dir(a.torso + 90);
+  limb(t.armTo, s1, LEN.upperArm, LEN.foreArm, ELBOW_FOLD, "ua", "fa", a.spA, near);
+  limb(t.arm2To, s2, LEN.upperArm, LEN.foreArm, ELBOW_FOLD, "ua2", "fa2", a.spA2, scale(near, -1));
+  limb(t.legTo, h1, LEN.thigh, LEN.shin, KNEE_FOLD, "th", "sh", a.spL, nearHip);
+  limb(t.leg2To, h2, LEN.thigh, LEN.shin, KNEE_FOLD, "th2", "sh2", a.spL2, scale(nearHip, -1));
   return { angles: out, short };
 }
 
@@ -316,11 +319,10 @@ export function resolve(pose: Pose, wide = false): Resolved {
 
 const lerp = (x: number, y: number, t: number) => x + (y - x) * t;
 const lerpV = (p: Vec, q: Vec, t: number): Vec => [lerp(p[0], q[0], t), lerp(p[1], q[1], t)];
+/** Turn from `x` to `y` the short way round, in degrees. */
+const shortTurn = (x: number, y: number) => ((((y - x) % 360) + 540) % 360) - 180;
 /** Shortest way round between two angles. */
-export const lerpAngle = (x: number, y: number, t: number) => {
-  const d = ((((y - x) % 360) + 540) % 360) - 180;
-  return x + d * t;
-};
+export const lerpAngle = (x: number, y: number, t: number) => x + shortTurn(x, y) * t;
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 /** Slow in, slow out. */
@@ -346,11 +348,28 @@ const LIMB_FOLLOW = 0.035;
 const HEAD_FOLLOW = 0.06;
 const CORE_KEYS = new Set<string>(["torso", "bend", "pro", "up"]);
 
-/** Which way a limb's middle joint bends: +1 toward `normal`, -1 away, undefined when straight. */
-function bendSide(root: Vec, mid: Vec, end: Vec, normal: Vec): 1 | -1 | undefined {
-  const m: Vec = [(root[0] + end[0]) / 2, (root[1] + end[1]) / 2];
-  const d = (mid[0] - m[0]) * normal[0] + (mid[1] - m[1]) * normal[1];
-  return Math.abs(d) < 0.6 ? undefined : d > 0 ? 1 : -1;
+/** `x` brought into the 360 degrees that start at `from`. */
+const within = (x: number, from: number) => ((((x - from) % 360) + 360) % 360) + from;
+/**
+ * How far arms and legs turn between two positions seen from the side. The short way round
+ * can lead straight through the body (a leg swinging up behind the back into a tuck), so the turn is
+ * measured from the torso, over the range a real hip or shoulder has.
+ */
+function limbTurns(A: Angles, B: Angles): Partial<Angles> {
+  const torso = shortTurn(A.torso, B.torso);
+  // Thigh forward of the torso's line: a little behind it, to folded flat on the belly.
+  const hip = (a: Angles, th: number) => within(a.torso + 180 - th, -90);
+  // Upper arm from straight overhead, round by the front and down, to far behind the back.
+  const shoulder = (a: Angles, ua: number) => within(ua - a.torso, -40);
+  const th = torso - hip(B, B.th) + hip(A, A.th), th2 = torso - hip(B, B.th2) + hip(A, A.th2);
+  const ua = torso + shoulder(B, B.ua) - shoulder(A, A.ua), ua2 = torso + shoulder(B, B.ua2) - shoulder(A, A.ua2);
+  // Each part further out goes along with the one before it, bending only as far as its own joint does.
+  const next = (turn: number, inner: keyof Angles, outer: keyof Angles) => turn + shortTurn(B[inner], B[outer]) - shortTurn(A[inner], A[outer]);
+  const sh = next(th, "th", "sh"), sh2 = next(th2, "th2", "sh2"), fa = next(ua, "ua", "fa"), fa2 = next(ua2, "ua2", "fa2");
+  return {
+    th, th2, ua, ua2, sh, sh2, fa, fa2,
+    foot: next(sh, "sh", "foot"), foot2: next(sh2, "sh2", "foot2"), hand: next(fa, "fa", "hand"), hand2: next(fa2, "fa2", "hand2"),
+  };
 }
 
 /**
@@ -369,9 +388,10 @@ export function blend(poseA: Pose, poseB: Pose, t: number, wide = false): Body {
   const limbAngle = swing(clamp01((t - 0.1) / 0.82), LIMB_FOLLOW);
   const headAngle = swing(clamp01((t - 0.18) / 0.82), HEAD_FOLLOW);
   const angles = {} as Angles;
+  const turns = wide ? {} : limbTurns(A.angles, B.angles);
   for (const key of ANGLE_KEYS) {
     const kk = key === "head" ? headAngle : CORE_KEYS.has(key) ? k.core : AMOUNTS.has(key) ? k.limbs : limbAngle;
-    angles[key] = AMOUNTS.has(key) ? lerp(A.angles[key], B.angles[key], kk) : lerpAngle(A.angles[key], B.angles[key], kk);
+    angles[key] = AMOUNTS.has(key) ? lerp(A.angles[key], B.angles[key], kk) : A.angles[key] + (turns[key] ?? shortTurn(A.angles[key], B.angles[key])) * kk;
   }
   let hip = lerpV(A.hip, B.hip, k.core);
   if (pa.anchor === pb.anchor) {
@@ -386,23 +406,11 @@ export function blend(poseA: Pose, poseB: Pose, t: number, wide = false): Body {
     // On the floor at both ends: slide along it rather than dip through it.
     return a[1] > -12 && b[1] > -12 ? lerpV(a, b, k.limbs) : undefined;
   };
-  const frontA = dir(upperAngle(A.angles) + 90);
-  const frontHipA = dir(A.angles.torso + 90);
-  const side = (root: Vec, mid: Vec, e: Vec, n: Vec, root2: Vec, mid2: Vec, e2: Vec) =>
-    bendSide(root, mid, e, n) ?? bendSide(root2, mid2, e2, n);
   const { angles: solved } = solveLimbs(angles, hip, {
     armTo: pa.anchor === "wrist" && pb.anchor === "wrist" ? undefined : end(pa.armTo, pb.armTo, A.wrist, B.wrist),
     arm2To: end(pa.arm2To, pb.arm2To, A.wrist2, B.wrist2),
     legTo: pa.anchor === "ankle" && pb.anchor === "ankle" ? undefined : end(pa.legTo, pb.legTo, A.ankle, B.ankle),
     leg2To: end(pa.leg2To, pb.leg2To, A.ankle2, B.ankle2),
-    elbows: pb.elbows ?? pa.elbows,
-    knees: pb.knees ?? pa.knees,
-    sides: {
-      arm: side(A.s1, A.elbow, A.wrist, frontA, B.s1, B.elbow, B.wrist),
-      arm2: side(A.s2, A.elbow2, A.wrist2, frontA, B.s2, B.elbow2, B.wrist2),
-      leg: side(A.h1, A.knee, A.ankle, frontHipA, B.h1, B.knee, B.ankle),
-      leg2: side(A.h2, A.knee2, A.ankle2, frontHipA, B.h2, B.knee2, B.ankle2),
-    },
   }, wide);
   // Hands and feet keep blending their own angles (they aren't part of the reach).
   return layout(solved, hip, wide);
