@@ -141,6 +141,9 @@ const hsFront = (shoulder: Vec, o: Partial<Pose> = {}): Pose => ({
   anchor: "shoulder", at: shoulder, torso: 180, head: 180, arm: [180, 180], arm2: [180, 180],
   armTo: [-10, W], arm2To: [10, W], hand: 270, hand2: 90, leg: [328, 328], leg2: [32, 32], scap: SHRUG, ...o,
 });
+/** Weight shifted onto the left hand: the one shoulder height and tilt that keep both arms straight. */
+const SHIFT_L = hsFront([-7, W - 60.7], { torso: 177.4 });
+const SHIFT_R = hsFront([7, W - 60.7], { torso: 182.6 });
 /** One-arm handstand on the left hand: hips shifted over it, free arm on the right. */
 const oneArm = (o: Partial<Pose> = {}): Pose => hsFront([-1, W - 65.5], { torso: 164, head: 172, ...o });
 
@@ -294,16 +297,17 @@ export const DRAWN: Record<string, Drawn> = {
   OA2: {
     frames: [
       { p: hsFront([0, W - 61.1]), hold: 0.4 },
-      { p: hsFront([-7, W - 59.9], { torso: 176 }), move: 1.2, hold: 0.6 },
+      { p: SHIFT_L, move: 1.2, hold: 0.6 },
       { p: hsFront([0, W - 61.1]), move: 1.2, hold: 0.2 },
-      { p: hsFront([7, W - 59.9], { torso: 184 }), move: 1.2, hold: 0.6 },
+      { p: SHIFT_R, move: 1.2, hold: 0.6 },
     ],
     props: [FLOOR], view: "front",
   },
   OA3: {
     frames: [
-      { p: hsFront([-7, W - 59.9], { torso: 176 }), hold: 0.5 },
-      { p: hsFront([-6, W - 60.2], { torso: 175, leg: [300, 300], leg2: [26, 26] }), move: 1.3, hold: 0.8 },
+      { p: SHIFT_L, hold: 0.5 },
+      // The hip drops by bending at the waist; the shoulders and arms stay where they are.
+      { p: { ...SHIFT_L, torso: 175, bend: -2.4, leg: [300, 300], leg2: [26, 26] }, move: 1.3, hold: 0.8 },
     ],
     props: [FLOOR], view: "front",
   },

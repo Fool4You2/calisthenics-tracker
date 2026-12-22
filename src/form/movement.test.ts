@@ -1,6 +1,7 @@
 // What a body can and can't do, checked at every moment of every move.
 import { describe, expect, it } from "vitest";
 import { SKILLS } from "../data/skills";
+import { centreOfMass } from "./balance";
 import { timeline } from "./motion";
 import { FORM } from "./poses";
 import { resolve, type Body } from "./skeleton";
@@ -65,6 +66,24 @@ describe("a body moving", () => {
       const b = a.frames.map((f) => resolve(f.p, wide).body);
       const best = Math.min(...b.map((x) => bend(joint(x, "s1"), joint(x, "elbow"), joint(x, "wrist"))));
       expect(best, step.id).toBeLessThan(30);
+    }
+  });
+
+  it("keeps the arm that carries the weight straight all through the one-arm handstand steps", () => {
+    for (const [id, a] of moves) {
+      if (!/^OA\d/.test(id)) continue;
+      const tl = timeline(a);
+      for (let i = 0; i <= STEPS; i++) {
+        const t = (tl.total * i) / STEPS;
+        const b = tl.at(t).body;
+        const near = bend(joint(b, "s1"), joint(b, "elbow"), joint(b, "wrist"));
+        const far = bend(joint(b, "s2"), joint(b, "elbow2"), joint(b, "wrist2"));
+        const com = centreOfMass(b)[0];
+        // Shifting weight and dropping a hip keep both hands down, so both arms stay straight.
+        const both = id === "OA2" || id === "OA3";
+        const worst = both ? Math.max(near, far) : Math.abs(b.wrist[0] - com) < Math.abs(b.wrist2[0] - com) ? near : far;
+        expect(worst, `${id} elbow at ${t.toFixed(2)}s`).toBeLessThan(13);
+      }
     }
   });
 });
