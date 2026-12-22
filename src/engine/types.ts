@@ -116,6 +116,9 @@ export interface Gate {
   manualChecks: string[];
 }
 
+/** What the person is training toward in the end: a step of a skill, or something in their own words. */
+export type EndGoal = { skillId: string; stepId: string } | { text: string };
+
 export interface Settings {
   focusSkillId: string;
   maxActiveStrengthSkills: number;
@@ -127,8 +130,8 @@ export interface Settings {
   /** Anchor for the deload cycle (YYYY-MM-DD). */
   programStartDate: string;
   equipment: Partial<Record<Equipment, boolean | null>>;
-  hspuMeaning: "wall" | "freestanding" | "both" | "unconfirmed";
-  milestone: { id: string; label: string; targetDate: string; startDate: string };
+  /** Not set until the person chooses one. */
+  endGoal?: EndGoal;
   onboarded: boolean;
 }
 

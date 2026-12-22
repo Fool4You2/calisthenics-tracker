@@ -4,8 +4,9 @@ import { SCHEDULE_LABELS } from "../../data/templates";
 import { db, resetAll } from "../../db/db";
 import { exportData, importData } from "../../db/backup";
 import { DAYS, type Equipment, type SessionTemplate, type TemplateItem } from "../../engine/types";
+import { goalView } from "../../engine/goal";
 import { saveSettings, updateSkill } from "../actions";
-import { Button, ConfirmSheet, cx, Field, Page, Panel, Section } from "../components/ui";
+import { Button, ConfirmSheet, cx, Field, LinkButton, Page, Panel, Section } from "../components/ui";
 import { stepLabel, useApp } from "../data";
 import { href } from "../router";
 
@@ -83,26 +84,10 @@ export function SettingsScreen({ section }: { section?: string }) {
       <Section title="Goals" className="scroll-mt-20">
         <span id="s-goals" />
         <Panel>
-          <Field label='What "handstand push-up" means to you'>
-            <select
-              value={settings.hspuMeaning}
-              onChange={(e) => {
-                const m = e.target.value as typeof settings.hspuMeaning;
-                const milestone = m === "freestanding"
-                  ? { ...settings.milestone, id: "HSU8", label: "Handstand push-up with no wall" }
-                  : { ...settings.milestone, id: "HSU5", label: "Wall handstand push-ups, all the way down" };
-                void saveSettings({ hspuMeaning: m, milestone });
-              }}
-            >
-              <option value="unconfirmed">Not decided (against the wall for now)</option>
-              <option value="wall">Against the wall, all the way down</option>
-              <option value="freestanding">With no wall</option>
-              <option value="both">Both: against the wall first, then with no wall</option>
-            </select>
-          </Field>
-          <div className="grid grid-cols-2 gap-x-3">
-            <Field label="Goal start date"><input type="date" value={settings.milestone.startDate} onChange={(e) => e.target.value && saveSettings({ milestone: { ...settings.milestone, startDate: e.target.value } })} /></Field>
-            <Field label="Goal target date"><input type="date" value={settings.milestone.targetDate} onChange={(e) => e.target.value && saveSettings({ milestone: { ...settings.milestone, targetDate: e.target.value } })} /></Field>
+          <p className="mb-1 text-sm font-500 text-mute">Your end goal</p>
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <span className="min-w-0 break-words font-600">{goalView(settings.endGoal, data.skills, data.progress)?.label ?? "Not chosen yet"}</span>
+            <LinkButton to="/goals" className="shrink-0">{settings.endGoal ? "Change" : "Choose"}</LinkButton>
           </div>
           <NumberSetting label="Goal body weight (kg)" value={settings.targetWeightKg} min={30} onSave={(n) => saveSettings({ targetWeightKg: n })} />
         </Panel>

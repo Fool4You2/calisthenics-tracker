@@ -3,9 +3,9 @@
 // text (checked by fingerprint, see oldWording.ts). Safe to run on every launch.
 import { GATES, HABITS, SKILLS } from "../data/skills";
 import { TEMPLATES } from "../data/templates";
-import type { Gate, Habit, SessionTemplate, Settings, Skill, Step } from "../engine/types";
+import type { Gate, Habit, SessionTemplate, Skill, Step } from "../engine/types";
 import { OLD_WORDING } from "./oldWording";
-import { KV_GATE_MANUAL, KV_SETTINGS, type TrackerDB } from "./db";
+import { KV_GATE_MANUAL, type TrackerDB } from "./db";
 import { manualKey } from "../engine/gates";
 
 export function fingerprint(s: string): string {
@@ -21,11 +21,6 @@ export function fingerprint(s: string): string {
 function fresh(key: string, current: string, next: string): string | undefined {
   return current !== next && OLD_WORDING[key] === fingerprint(current) ? next : undefined;
 }
-
-const OLD_MILESTONES: Record<string, string> = {
-  "Full-range wall HSPU": "Wall handstand push-ups, all the way down",
-  "Freestanding HSPU": "Handstand push-up with no wall",
-};
 
 export async function refreshWording(d: TrackerDB): Promise<void> {
   const skills = new Map(SKILLS.map((s) => [s.id, s]));
@@ -121,8 +116,4 @@ export async function refreshWording(d: TrackerDB): Promise<void> {
     if (itemsChanged) patch.items = items;
     if (Object.keys(patch).length) await d.templates.update(stored.id, patch);
   }
-
-  const settings = (await d.kv.get(KV_SETTINGS))?.value as Settings | undefined;
-  const label = settings && OLD_MILESTONES[settings.milestone.label];
-  if (settings && label) await d.kv.put({ key: KV_SETTINGS, value: { ...settings, milestone: { ...settings.milestone, label } } });
 }

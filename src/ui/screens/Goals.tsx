@@ -1,111 +1,78 @@
-import { daysBetween, parseDay, toDay } from "../../engine/dates";
+import { useState } from "react";
+import { SKILL_PLAIN } from "../../data/plain";
 import { evaluateGate, manualKey } from "../../engine/gates";
-import { isPassed } from "../../engine/progress";
-import { setGateManual } from "../actions";
-import { cx, fmtDate, LinkButton, Page, Panel, Section, StatusChip } from "../components/ui";
+import { goalView } from "../../engine/goal";
+import type { EndGoal } from "../../engine/types";
+import { saveSettings, setGateManual } from "../actions";
+import { GoalPicker, isGoalSet } from "../components/GoalPicker";
+import { GoalProgress } from "../components/GoalProgress";
+import { Button, cx, LinkButton, Page, Panel, Section, StatusChip } from "../components/ui";
 import { stepLabel, useApp } from "../data";
 import { href } from "../router";
 
-/** HSPU roadmap (spec §4). Default [D] phases; step ids mark what "done" means for each. */
-const PHASES = [
-  { months: [0, 2], goal: "A 20-30 second handstand without a wall, with the wall there in case", detail: "A few minutes of balance practice every day, building on the chest-to-wall handstand.", steps: ["HS2", "HS3", "HS4", "HS5"] },
-  { months: [2, 4], goal: "45-60 seconds without a wall; start lowering slowly at the wall", detail: "Take 5 seconds to lower your head toward the floor.", steps: ["HS6", "HSU1", "HSU2"] },
-  { months: [4, 6], goal: "Lower all the way down at the wall (6-8 seconds); push back up part of the way", detail: "Take away one mat at a time.", steps: ["HSU3", "HSU4"] },
-  { months: [6, 8], goal: "3-5 wall handstand push-ups in a row; a few tries without the wall", detail: "Your goal.", steps: ["HSU5"] },
-];
-
-function addMonths(day: string, n: number): string {
-  const d = parseDay(day);
-  d.setMonth(d.getMonth() + n);
-  return toDay(d);
-}
-
-const MEANING = {
-  wall: "against the wall, all the way down",
-  freestanding: "with no wall",
-  both: "against the wall first, then with no wall",
-  unconfirmed: "against the wall, all the way down (you haven't confirmed this yet)",
-};
-
 export function GoalsScreen() {
   const data = useApp();
-  const { settings, progress, today } = data;
-  const ms = settings.milestone;
-  const daysLeft = daysBetween(today, ms.targetDate);
-  const milestoneDone = isPassed(progress[ms.id]);
-  const timePhase = PHASES.findIndex((p) => today < addMonths(ms.startDate, p.months[1]));
-  const firstOpen = PHASES.findIndex((p) => !p.steps.every((s) => isPassed(progress[s])));
-  const pace =
-    milestoneDone ? "Goal reached" :
-    timePhase === -1 ? "Past the target date" :
-    firstOpen === -1 || firstOpen > timePhase ? "Ahead of plan" :
-    firstOpen === timePhase ? "On track" : `Behind: still on stage ${firstOpen + 1}`;
+  const { settings, progress } = data;
+  const view = goalView(settings.endGoal, data.skills, progress);
+  const [draft, setDraft] = useState<EndGoal>();
+  const [choosing, setChoosing] = useState(false);
+  const picking = choosing || !view;
+  const shown = draft ?? settings.endGoal;
 
   return (
     <Page title="Goals">
-      <Section title="Handstand push-up">
-        <Panel>
-          <div className="mb-3 flex items-end justify-between gap-3">
-            <div>
-              <p className="font-600">
-                {ms.label}
-              </p>
-              <p className="text-sm text-mute">Done {MEANING[settings.hspuMeaning]}</p>
-            </div>
-            <div className="text-right">
-              <p className={cx("num text-4xl font-700 leading-none", milestoneDone ? "text-sage" : "text-amber")}>{milestoneDone ? "Done" : Math.max(0, daysLeft)}</p>
-              {!milestoneDone && <p className="text-xs text-mute">days to {fmtDate(ms.targetDate, { day: "numeric", month: "short", year: "numeric" })}</p>}
-            </div>
+      {picking ? (
+        <Section title="What's your end goal?">
+          <p className="mb-3 text-sm text-mute">Pick the big thing you want to be able to do one day.</p>
+          <GoalPicker value={shown} onChange={setDraft} />
+          <div className="mt-4 flex gap-2">
+            {view && <Button className="flex-1" onClick={() => { setDraft(undefined); setChoosing(false); }}>Cancel</Button>}
+            <Button
+              variant="primary"
+              className="flex-1"
+              disabled={!isGoalSet(shown)}
+              onClick={async () => {
+                await saveSettings({ endGoal: shown });
+                setDraft(undefined);
+                setChoosing(false);
+                window.scrollTo(0, 0);
+              }}
+            >
+              Save goal
+            </Button>
           </div>
-          <p className={cx("mb-4 text-sm font-600", pace.startsWith("Behind") || pace.startsWith("Past") ? "text-coral" : "text-sage")}>{pace}</p>
-          {settings.hspuMeaning === "unconfirmed" && (
-            <p className="mb-4 rounded-xl bg-amber/10 p-3 text-sm">
-              Does "handstand push-up" mean against a wall, with no wall, or both? <a className="underline" href={href("/settings/goals")}>Choose in Settings</a>. Doing them with no wall can take many people years.
-            </p>
-          )}
-          <ol className="space-y-3">
-            {PHASES.map((ph, i) => {
-              const from = addMonths(ms.startDate, ph.months[0]);
-              const to = addMonths(ms.startDate, ph.months[1]);
-              const done = ph.steps.every((s) => isPassed(progress[s]));
-              const now = i === timePhase;
-              return (
-                <li key={i} className={cx("rounded-xl p-3", now ? "bg-raised ring-1 ring-amber/50" : "bg-bg/40")}>
-                  <div className="mb-1 flex items-baseline justify-between gap-2">
-                    <span className="num text-lg font-600">
-                      Stage {i + 1}
-                      {done && <span className="ml-2 text-sm text-sage">done</span>}
-                      {now && !done && <span className="ml-2 text-sm text-amber">now</span>}
-                    </span>
-                    <span className="text-xs text-mute">{fmtDate(from)} to {fmtDate(to)}</span>
-                  </div>
-                  <p className="text-sm">{ph.goal}</p>
-                  <p className="mb-2 text-xs text-mute">{ph.detail}</p>
-                  <ul className="flex flex-wrap gap-1.5">
-                    {ph.steps.map((s) => {
-                      const st = data.stepById.get(s);
-                      return (
-                        <li key={s}>
-                          <a href={href(`/skill/${st?.skillId}/${s}`)} className="flex items-center gap-1.5 rounded-lg bg-surface px-2 py-1 text-xs">
-                            <span>{stepLabel(data, s)}</span>
-                            {progress[s] && <StatusChip status={progress[s].status} skipped={progress[s].skipped} />}
-                          </a>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </li>
-              );
-            })}
-          </ol>
-        </Panel>
-      </Section>
-
-      <Section title="One-arm handstand">
-        <p className="text-sm text-chalk/90">
-          The big long-term goal. Coaches at Handstand Factory say a first one-arm handstand with legs wide takes most people 1.5-3 years, even with good preparation. Check the readiness list below before starting one-arm training.
-        </p>
-      </Section>
+        </Section>
+      ) : (
+        <Section title="Your end goal">
+          <Panel>
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="num break-words text-3xl font-700 leading-tight">{view.label}</p>
+                {view.skill && <p className="text-sm text-mute">{SKILL_PLAIN[view.skill.id]}</p>}
+              </div>
+              <Button className="shrink-0" onClick={() => setChoosing(true)}>Change</Button>
+            </div>
+            {view.skill ? (
+              <>
+                <GoalProgress view={view} />
+                <ol className="mt-4 divide-y divide-line">
+                  {view.steps.map((s, i) => (
+                    <li key={s.id}>
+                      <a href={href(`/skill/${view.skill!.id}/${s.id}`)} className="flex min-h-12 items-center gap-3 py-2">
+                        <span className="num w-5 shrink-0 text-lg text-mute">{i + 1}</span>
+                        <span className={cx("min-w-0 flex-1", view.next?.id === s.id && "font-600")}>{s.name}</span>
+                        {progress[s.id] && <StatusChip status={progress[s.id].status} skipped={progress[s.id].skipped} />}
+                      </a>
+                    </li>
+                  ))}
+                </ol>
+              </>
+            ) : (
+              <p className="text-sm text-mute">This one's in your own words, so the app has no steps to track for it. Your training and progress still work as usual.</p>
+            )}
+          </Panel>
+        </Section>
+      )}
 
       <Section title="Ready for something harder?" aside="These advise; they never stop you">
         <div className="space-y-3">

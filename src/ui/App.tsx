@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ensureSeeded } from "../db/db";
 import { cx } from "./components/ui";
 import { AppDataProvider } from "./data";
-import { href, navigate, useRoute } from "./router";
+import { href, useRoute } from "./router";
 import { BodyScreen } from "./screens/Body";
 import { GoalsScreen } from "./screens/Goals";
 import { LoggerScreen } from "./screens/Logger";
@@ -14,6 +14,7 @@ import { SettingsScreen } from "./screens/Settings";
 import { SkillDetailScreen } from "./screens/SkillDetail";
 import { SkillsScreen } from "./screens/Skills";
 import { TodayScreen } from "./screens/Today";
+import { WelcomeScreen } from "./screens/Welcome";
 
 const TABS = [
   { path: "/", match: ["", "today"], label: "Today", icon: "M4 11.5 12 5l8 6.5V20h-5v-5h-6v5H4z" },
@@ -31,18 +32,13 @@ export function App() {
   }, []);
   if (error) return <p className="p-6 text-coral">Could not open on-device storage: {error}. Private browsing can block it.</p>;
   if (!ready) return null;
-  return <AppDataProvider>{(data) => (data ? <Shell onboarded={data.settings.onboarded} /> : null)}</AppDataProvider>;
+  return <AppDataProvider>{(data) => (data ? <Shell /> : null)}</AppDataProvider>;
 }
 
-function Shell({ onboarded }: { onboarded: boolean }) {
+function Shell() {
   const route = useRoute();
-  const [first] = useState(() => !onboarded && route.parts.length === 0);
-  useEffect(() => {
-    if (first) navigate("/onboarding");
-  }, [first]);
-
   const [head, a, b] = route.parts;
-  const showTabs = head !== "onboarding";
+  const showTabs = head !== "onboarding" && head !== "welcome";
   let screen;
   switch (head) {
     case "skills": screen = <SkillsScreen />; break;
@@ -56,6 +52,7 @@ function Shell({ onboarded }: { onboarded: boolean }) {
     case "words": screen = <WordsScreen />; break;
     case "coach": screen = <CoachScreen />; break;
     case "form": screen = <FormGuideScreen />; break;
+    case "welcome": screen = <WelcomeScreen />; break;
     case "onboarding": screen = <OnboardingScreen />; break;
     default: screen = <TodayScreen />;
   }

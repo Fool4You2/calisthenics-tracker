@@ -2,10 +2,12 @@ import { useState } from "react";
 import { SCHEDULE_LABELS } from "../../data/templates";
 import { STEP_PLAIN } from "../../data/plain";
 import { addDays, dayKeyOf, weekStart } from "../../engine/dates";
+import { goalView } from "../../engine/goal";
 import { levelUpStatus, plainTarget, weekStreak } from "../../engine/plain";
 import { nextUp } from "../../engine/progress";
 import { deloadTarget } from "../../engine/warnings";
 import { logBodyweight, toggleHabit } from "../actions";
+import { GoalProgress } from "../components/GoalProgress";
 import { Button, cx, fmtDate, fmtValue, isHoldMetric, LinkButton, Page, Panel, PriorityTag, Section, WarningCard } from "../components/ui";
 import { stepLabel, useApp } from "../data";
 import { href } from "../router";
@@ -17,6 +19,7 @@ export function TodayScreen() {
   const template = templates.find((t) => t.id === scheduled);
   const weekday = new Date().toLocaleDateString(undefined, { weekday: "long" });
 
+  const goal = goalView(settings.endGoal, skills, progress);
   const active = skills
     .filter((s) => s.active)
     .sort((a, b) => (a.priority === "focus" ? -1 : b.priority === "focus" ? 1 : 0));
@@ -28,12 +31,25 @@ export function TodayScreen() {
   return (
     <Page title={weekday}>
       <p className="-mt-3 mb-4 text-mute">{fmtDate(today, { day: "numeric", month: "long" })}, week {deload.weekNumber} of your program</p>
+      {goal ? (
+        <a href={href("/goals")} className="mb-4 block rounded-2xl bg-surface p-4">
+          <span className="text-sm text-mute">Your end goal</span>
+          <span className="num mb-2 block break-words text-3xl font-700 leading-tight">{goal.label}</span>
+          {goal.skill && <GoalProgress view={goal} />}
+        </a>
+      ) : settings.onboarded && (
+        <Panel className="mb-4 border border-amber/40">
+          <p className="font-600">What's your end goal?</p>
+          <p className="mb-3 text-sm text-mute">Pick the big thing you want to be able to do one day, and it will show here.</p>
+          <LinkButton to="/goals" variant="primary">Choose my goal</LinkButton>
+        </Panel>
+      )}
       <WeekStrip />
 
       {!settings.onboarded && (
         <Panel className="mb-5 border border-amber/40">
           <p className="font-600">Finish setting up</p>
-          <p className="mb-3 text-sm text-mute">Tell the app what you can already do, what equipment you have, and which handstand push-up you're aiming for. It takes about two minutes.</p>
+          <p className="mb-3 text-sm text-mute">Tell the app your end goal, what equipment you have and what you can already do. It takes about three minutes.</p>
           <LinkButton to="/onboarding" variant="primary">Start setup</LinkButton>
         </Panel>
       )}

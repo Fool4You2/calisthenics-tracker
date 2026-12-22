@@ -29,4 +29,9 @@ export function navigate(path: string) {
   window.location.hash = path.startsWith("/") ? path : `/${path}`;
 }
 
+/** Opening the site itself (not a link to one of its screens) starts on the welcome screen. */
+export function startOnWelcome() {
+  if (parse().parts.length === 0) window.history.replaceState(null, "", "#/welcome");
+}
+
 export const href = (path: string) => `#${path.startsWith("/") ? path : `/${path}`}`;

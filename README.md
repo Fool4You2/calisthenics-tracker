@@ -91,7 +91,7 @@ Defaults chosen where the spec was silent or ambiguous. All of them can be edite
 - "Persisting pain" = level ≥2 on the same joint on 3 or more days within 14 days.
 
 **Plan and UI**
-- HSPU roadmap starts 30 Nov 2026 (the spec's "late Nov") and targets 31 Jul 2027. Phase completion: P1 = HS2-HS5, P2 = HS6 + HSU1-2, P3 = HSU3-4, P4 = HSU5. Choosing "freestanding" in setup switches the milestone to HSU8.
+- The site opens on a welcome screen (`#/welcome`) for everyone; links to a specific screen skip it. Setup then asks for an end goal: any skill, ending at its last non-optional step, or free text. Handstand push-up ends at HSU5 (wall) or HSU8 (no wall). It replaces the spec's dated HSPU roadmap and is shown on Today and Goals.
 - Template items link to library steps where one exists (Wall handstand → HS2, Crane → AB2, Planche lean → PL1, Wall HSPU negatives → HSU3, Pike push-ups → HSU1, Pseudo planche push-ups → PL2, L-sit → CP2, Elbow lever → AB4). Everything else is logged as your own exercise (reps or hold) or a checkbox.
 - Weekly habit targets: German hang 2, flexibility 3 (one per stretch), compression drills 2, hollow body 2. Wrist warm-up and handstand practice are daily.
 - Starting equipment: parallettes, wall, pull-up bar = yes; rings, pole/wall bars, straight dip bar = unknown until setup. Human flag stays inactive without a pole.

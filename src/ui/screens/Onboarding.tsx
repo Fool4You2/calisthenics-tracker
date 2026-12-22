@@ -5,16 +5,17 @@ import { SCHEDULE_LABELS } from "../../data/templates";
 import { db } from "../../db/db";
 import { toDay } from "../../engine/dates";
 import { isPassed } from "../../engine/progress";
-import { DAYS, type Equipment, type Priority, type Settings, type Skill } from "../../engine/types";
+import { DAYS, type Equipment, type Priority, type Skill } from "../../engine/types";
 import { activeStrengthSkills } from "../../engine/warnings";
 import { clearOverride, logBodyweight, saveProfile, saveSettings, setOverride } from "../actions";
+import { GoalPicker, isGoalSet } from "../components/GoalPicker";
 import { Ladder, LevelFinder } from "../components/LevelFinder";
 import { Button, cx, Field, lowerFirst, Page, Panel } from "../components/ui";
 import { useApp } from "../data";
 import { navigate } from "../router";
 import { hasEquipment } from "./Skills";
 
-const STEPS = ["Welcome", "Equipment", "Your goal", "Your numbers", "What to train", "Where you are now", "Your week"];
+const STEPS = ["What's your end goal?", "Equipment", "Your numbers", "What to train", "Where you are now", "Your week"];
 const PRIORITY_CHOICES: { p: Priority; label: string }[] = [
   { p: "focus", label: "Focus" },
   { p: "secondary", label: "Training" },
@@ -32,7 +33,7 @@ export function OnboardingScreen() {
   const { settings, profile, skills, progress } = data;
   const [i, setI] = useState(0);
   const [equipment, setEquipment] = useState(settings.equipment);
-  const [hspu, setHspu] = useState<Settings["hspuMeaning"]>(settings.hspuMeaning === "unconfirmed" ? "wall" : settings.hspuMeaning);
+  const [goal, setGoal] = useState(settings.endGoal);
   const [nums, setNums] = useState({
     bodyweight: String(data.bodyweightKg ?? 62),
     pullUps: profile.pullUpMax !== undefined ? String(profile.pullUpMax) : "",
@@ -84,8 +85,7 @@ export function OnboardingScreen() {
     const bw = n(nums.bodyweight);
     if (bw && bw !== data.bodyweightKg) await logBodyweight(bw);
     await saveProfile({ pullUpMax: n(nums.pullUps), dipMax: n(nums.dips), wallHandstandS: n(nums.wallHs), plancheLeanS: n(nums.lean) });
-    const milestone = hspu === "freestanding" ? { ...settings.milestone, id: "HSU8", label: "Handstand push-up with no wall" } : { ...settings.milestone, id: "HSU5", label: "Wall handstand push-ups, all the way down" };
-    await saveSettings({ equipment, hspuMeaning: hspu, milestone, schedule, focusSkillId: focusId, onboarded: true });
+    await saveSettings({ equipment, endGoal: isGoalSet(goal) ? goal : undefined, schedule, focusSkillId: focusId, onboarded: true });
     navigate("/");
   };
 
@@ -103,11 +103,10 @@ export function OnboardingScreen() {
       </ol>
 
       {i === 0 && (
-        <div className="space-y-3 text-chalk/90">
-          <p className="num text-3xl font-600 leading-tight text-chalk">Handstand push-up by the end of July. One-arm handstand after that.</p>
-          <p>Each skill is a list of steps, from easiest to hardest. This app keeps track of where you are on each one, tells you what to train next, tells you when you're ready for something harder, and warns you if you take on too much at once.</p>
-          <p>Setup takes about three minutes. You'll answer a few yes-or-no questions about what you can do, and the app works out where to start. It's already filled in from what you've said so far: crow 10-15 seconds, elbow lever 15-20 seconds, L-sit 10 seconds, and dips of 12, then 10, then 8.</p>
-          <p className="text-sm text-mute">Training guidance only, not medical advice. If you log pain, the app suggests going back to an easier step. Sharp pain means stop and see a doctor or physiotherapist.</p>
+        <div>
+          <p className="mb-4 text-chalk/90">Pick the big thing you want to be able to do one day. The app keeps it in front of you and shows how close you are. You can change it any time.</p>
+          <GoalPicker value={goal} onChange={setGoal} />
+          <p className="mt-5 text-sm text-mute">Setup takes about three minutes. Training guidance only, not medical advice. If you log pain, the app suggests going back to an easier step. Sharp pain means stop and see a doctor or physiotherapist.</p>
         </div>
       )}
 
@@ -131,24 +130,8 @@ export function OnboardingScreen() {
       )}
 
       {i === 2 && (
-        <div className="space-y-2">
-          <p className="mb-2">Your next big goal is a handstand push-up by about the end of July 2027. Which kind?</p>
-          {([
-            ["wall", "Against a wall", "3-5 in a row with your feet on the wall, lowering until your head lightly touches the floor. Realistic in about 8 months."],
-            ["freestanding", "With no wall", "Balancing on your own. This can take years for many people; the wall version comes first anyway."],
-            ["both", "Both", "The wall version as the goal, no wall as a bonus goal after it."],
-          ] as const).map(([v, t, d]) => (
-            <button key={v} onClick={() => setHspu(v)} aria-pressed={hspu === v} className={cx("block w-full rounded-2xl p-4 text-left", hspu === v ? "bg-amber/15 ring-2 ring-amber" : "bg-surface")}>
-              <span className="block font-600">{t}</span>
-              <span className="text-sm text-mute">{d}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {i === 3 && (
         <Panel>
-          <p className="mb-4 text-sm text-mute">Your best today, from memory is fine. Leave anything you haven't tried blank.</p>
+          <p className="mb-4 text-sm text-mute">Your best today, from memory is fine. Change anything already filled in that isn't right for you, and leave what you haven't tried blank.</p>
           <Field label="Your body weight (kg)"><input inputMode="decimal" value={nums.bodyweight} onChange={(e) => setNums({ ...nums, bodyweight: e.target.value })} /></Field>
           <Field label="Most pull-ups in one go" hint="Start hanging with straight arms and pull until your chin is over the bar, with no swinging or kicking.">
             <input inputMode="numeric" value={nums.pullUps} placeholder="Not tested" onChange={(e) => setNums({ ...nums, pullUps: e.target.value })} />
@@ -170,7 +153,7 @@ export function OnboardingScreen() {
         </Panel>
       )}
 
-      {i === 4 && (
+      {i === 3 && (
         <div>
           <p className="mb-3">Which skills do you want to work on now?</p>
           <dl className="mb-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-2xl bg-surface p-3 text-sm">
@@ -190,7 +173,7 @@ export function OnboardingScreen() {
                 <li key={s.id} className="rounded-2xl bg-surface p-3">
                   <div className="mb-2">
                     <span className="flex items-baseline justify-between gap-2">
-                      <span className="font-600">{s.name}</span>
+                      <span className="font-600">{s.name}{goal && "skillId" in goal && goal.skillId === s.id && <span className="ml-2 text-xs text-amber">Your end goal</span>}</span>
                       <span className="shrink-0 text-xs text-mute">{s.kind === "strength" ? "Strength" : s.kind === "technique" ? "Balance and skill" : "Balance and strength"}</span>
                     </span>
                     <span className="block text-sm text-mute">{SKILL_PLAIN[s.id]}</span>
@@ -223,7 +206,7 @@ export function OnboardingScreen() {
         </div>
       )}
 
-      {i === 5 && (
+      {i === 4 && (
         <div>
           <p className="mb-1">Let's find where you are on each skill.</p>
           <p className="mb-4 text-sm text-mute">Tap "Find my level" and answer yes or no for each move, easiest first. It stops at the first one you can't do yet.</p>
@@ -263,7 +246,7 @@ export function OnboardingScreen() {
         </div>
       )}
 
-      {i === 6 && (
+      {i === 5 && (
         <Panel>
           <p className="mb-3 text-sm text-mute">What you do each day. Your two bodyweight sessions sit between gym days; change them if your week has moved.</p>
           {DAYS.map((d) => (
@@ -280,7 +263,7 @@ export function OnboardingScreen() {
 
       <div className="mt-6 flex gap-2">
         {i > 0 ? <Button className="flex-1" onClick={() => setI(i - 1)}>Back</Button> : <Button variant="ghost" className="flex-1" onClick={() => navigate("/")}>Skip for now</Button>}
-        <Button variant="primary" className="flex-1" onClick={() => (last ? finish() : setI(i + 1))}>{last ? "Finish setup" : "Next"}</Button>
+        <Button variant="primary" className="flex-1" disabled={i === 0 && !isGoalSet(goal)} onClick={() => (last ? finish() : setI(i + 1))}>{last ? "Finish setup" : "Next"}</Button>
       </div>
     </Page>
   );
