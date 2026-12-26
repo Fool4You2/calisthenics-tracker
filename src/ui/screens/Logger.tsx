@@ -7,48 +7,22 @@ import { EQUIPMENT_LABELS } from "../../data/skills";
 import { goalView } from "../../engine/goal";
 import { neighboursOf } from "../../engine/ladder";
 import { doseText, levelUpStatus } from "../../engine/plain";
-import { computeProgress, isPassed, nextUp } from "../../engine/progress";
+import { computeProgress, didHurt, isPassed, nextUp } from "../../engine/progress";
 import { AUTO, canDo, changeText, easedText, whyText } from "../../engine/session";
-import type { Dose, Entry, Feel, Joint, Metric, PainFlag, SetRecord, Side, Step } from "../../engine/types";
+import type { Feel, Joint, Metric, SetRecord, Side, Step } from "../../engine/types";
 import { workload } from "../../engine/workload";
 import { markHabit, saveEntries, setFeel } from "../actions";
+import { entriesFrom, hurts, swapItem, toSave, type Draft, type DraftItem } from "../draft";
 import { FormViewer, hasForm } from "../components/FormFigure";
 import { HoldTimer, RestBar, unlockAudio, useWakeLock } from "../components/timers";
 import {
   Button, ConfirmSheet, cx, Field, fmtValue, isHoldMetric, isSideMetric, LinkButton, lowerFirst, Page, Panel, Section, Stepper, Toggle,
 } from "../components/ui";
 import { stepLabel, useApp, type AppData } from "../data";
+import { askToKeep } from "../keepSafe";
 import { navigate } from "../router";
 
 // ---------- draft (kept in localStorage so a reload mid-session loses nothing) ----------
-
-interface DraftItem {
-  key: string;
-  stepId?: string;
-  label: string;
-  metric?: Metric;
-  prescription?: string;
-  /** How much to do today. */
-  plan?: Dose;
-  /** The harder step this one was swapped in for. */
-  swappedFrom?: string;
-  /** Why it's in the session, and how the amount compares with last time. */
-  why?: string;
-  change?: string;
-  /** Moves to follow, for the warm-up and the stretches. */
-  parts?: WarmupPart[];
-  habitId?: string;
-  sets: SetRecord[];
-  pain: PainFlag[];
-  done: boolean;
-}
-interface Draft {
-  id: string;
-  startedAt: string;
-  templateId?: string;
-  deload: boolean;
-  items: DraftItem[];
-}
 
 const DRAFT_KEY = "calis.workoutDraft";
 const loadDraft = (): Draft | null => {
@@ -111,6 +85,8 @@ interface Summary {
   closer: { step: Step; status: string }[];
   bests: { label: string; metric?: Metric; value: number; prev: number }[];
   saved: number;
+  /** Something hurt, so what comes next will be easier on it. */
+  hurt: boolean;
   workoutId: string;
 }
 
@@ -209,7 +185,7 @@ function StartView({ onStart }: { onStart: (tpl?: string) => void }) {
 
 function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft; setDraft: (d: Draft | null) => void; openStepId?: string; onFinished: (s: Summary) => void }) {
   const data = useApp();
-  const [open, setOpen] = useState<string | null>(() => draft.items.find((i) => i.stepId === openStepId)?.key ?? draft.items.find((i) => (i.stepId ? !i.sets.length : !i.done))?.key ?? null);
+  const [open, setOpen] = useState<string | null>(() => draft.items.find((i) => i.stepId === openStepId)?.key ?? draft.items.find((i) => (i.stepId ? !i.sets.length && !hurts(i) : !i.done))?.key ?? null);
   const [intro, setIntro] = useState(() => !data.entries.length && localStorage.getItem("calis.seenHow") !== "yes");
   const [rest, setRest] = useState<{ endsAt: number; total: number } | null>(null);
   const [picking, setPicking] = useState(false);
@@ -218,7 +194,7 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
   useWakeLock(true);
 
   const update = (key: string, fn: (i: DraftItem) => DraftItem) => setDraft({ ...draft, items: draft.items.map((i) => (i.key === key ? fn(i) : i)) });
-  const logged = draft.items.filter((i) => i.stepId && i.sets.length);
+  const logged = toSave(draft);
   /** Open whatever comes after an item, once it's finished. */
   const openNext = (key: string) => {
     const rest = draft.items.slice(draft.items.findIndex((i) => i.key === key) + 1);
@@ -240,16 +216,7 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
 
   const finish = async () => {
     const date = new Date().toISOString();
-    const newEntries: Entry[] = logged.map((i) => {
-      const e: Entry = { stepId: i.stepId!, date, sets: i.sets, workoutId: draft.id };
-      const pain = i.pain.filter((p) => p.level > 0);
-      if (pain.length) e.pain = pain;
-      if (i.plan) e.plan = i.plan;
-      if (i.swappedFrom) e.swappedFrom = i.swappedFrom;
-      if (draft.deload) e.deload = true;
-      if (i.stepId!.startsWith("free:") && i.metric) e.metric = i.metric;
-      return e;
-    });
+    const newEntries = entriesFrom(draft, date);
     const ctx = { achieveAfterCleanSessions: data.settings.achieveAfterCleanSessions, bodyweightKg: data.bodyweightKg };
     const before = data.progress;
     const after = computeProgress(data.skills, [...data.entries, ...newEntries], data.overrides, ctx);
@@ -271,8 +238,9 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
       if (value > prev) bests.push({ label: stepLabel(data, e.stepId), metric: data.stepById.get(e.stepId)?.metric ?? draft.items.find((i) => i.stepId === e.stepId)?.metric, value, prev });
     }
     await saveEntries(newEntries);
+    void askToKeep(navigator.storage);
     for (const i of draft.items) if (i.habitId && (i.done || i.sets.length)) await markHabit(i.habitId);
-    onFinished({ levelUps, closer, bests, saved: newEntries.length, workoutId: draft.id });
+    onFinished({ levelUps, closer, bests, saved: newEntries.length, hurt: newEntries.some(didHurt), workoutId: draft.id });
   };
 
   return (
@@ -314,7 +282,11 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
                 onChange={(fn) => update(item.key, fn)}
                 onSet={startRest}
                 onNext={() => openNext(item.key)}
-                onSwap={(stepId) => update(item.key, (i) => ({ ...itemForStep(data, stepId, undefined, draft.deload), key: i.key, why: "Swapped for an easier one", change: undefined, swappedFrom: i.swappedFrom ?? i.stepId }))}
+                onSwap={(stepId) => {
+                  const easier = { ...itemForStep(data, stepId, undefined, draft.deload), why: "Swapped for an easier one", change: undefined, swappedFrom: item.swappedFrom ?? item.stepId };
+                  setDraft({ ...draft, items: swapItem(draft.items, item.key, easier) });
+                  setOpen(easier.key);
+                }}
                 onRemove={() => setDraft({ ...draft, items: draft.items.filter((i) => i.key !== item.key) })}
               />
             ) : (
@@ -368,7 +340,7 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
       <ConfirmSheet
         open={confirmDiscard}
         title="Discard this session?"
-        body="Nothing from this session will be saved."
+        body={draft.items.some(hurts) ? "Nothing from this session will be saved, including the pain you marked." : "Nothing from this session will be saved."}
         confirm="Discard session"
         danger
         onCancel={() => setConfirmDiscard(false)}
@@ -476,6 +448,8 @@ function ExerciseItem({
         </span>
         {finished ? (
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sage text-sm font-700 text-bg" aria-label="Done">✓</span>
+        ) : hurts(item) && !item.sets.length ? (
+          <span className="shrink-0 text-sm font-600 text-coral">Stopped: it hurt</span>
         ) : item.sets.length > 0 && (
           <span className="num shrink-0 rounded-lg bg-raised px-2 py-1 text-lg font-600">{setsDone}{plan && metric !== "check" ? `/${plan.sets}` : ""}</span>
         )}
@@ -573,12 +547,21 @@ function ExerciseItem({
           )}
           {item.sets.length > 0 && <p className="mt-1 text-xs text-mute">Tap a set to switch it between good form and form broke.</p>}
 
-          {finished && <Button variant="primary" size="lg" className="mt-3 w-full" onClick={onNext}>Next</Button>}
+          {(finished || (hurts(item) && !item.sets.length)) && <Button variant="primary" size="lg" className="mt-3 w-full" onClick={onNext}>Next</Button>}
 
           <div className="mt-4 border-t border-line pt-3">
             <div className="flex flex-wrap gap-2">
               {step && !item.sets.length && <Toggle on={tooHard} onChange={setTooHard}>Too hard?</Toggle>}
-              <Toggle on={painOpen} onChange={setPainOpen} tone="coral">Something hurts</Toggle>
+              <Toggle
+                on={painOpen}
+                onChange={(on) => {
+                  setPainOpen(on);
+                  if (!on) onChange((i) => ({ ...i, pain: [] })); // switched off means nothing hurts
+                }}
+                tone="coral"
+              >
+                Something hurts
+              </Toggle>
             </div>
             {tooHard && step && <Easier step={step} onSwap={onSwap} />}
             {painOpen && (
@@ -602,7 +585,8 @@ function ExerciseItem({
                   </div>
                 ))}
                 {item.pain.some((x) => x.level === 3) && <p className="text-sm text-coral">Sharp pain: stop this exercise now. Don't train through sharp pain.</p>}
-                <p className="text-xs text-mute">Not medical advice. If you log pain, the app only suggests going back to easier steps.</p>
+                {hurts(item) && !item.sets.length && <p className="text-sm">You don't need to add a set. This is saved when you finish the session.</p>}
+                <p className="text-xs text-mute">Not medical advice. A session with moderate or sharp pain doesn't count toward moving up, and the app picks easier moves for a while.</p>
               </div>
             )}
           </div>
@@ -615,7 +599,7 @@ function ExerciseItem({
               </p>
             </details>
           )}
-          <Button variant="ghost" className="-ml-4 mt-2" onClick={onRemove}>Remove from session</Button>
+          {!hurts(item) && <Button variant="ghost" className="-ml-4 mt-2" onClick={onRemove}>Remove from session</Button>}
         </div>
       )}
     </div>
@@ -716,6 +700,7 @@ function SummaryView({ summary, onClose }: { summary: Summary; onClose: () => vo
   return (
     <Page title={levelUps.length ? "Level up" : "Session saved"}>
       <p className="-mt-2 mb-4 text-mute">{summary.saved} exercise{summary.saved === 1 ? "" : "s"} logged.</p>
+      {summary.hurt && <p className="mb-4 text-sm text-coral">Your pain is saved. The app will go easier on the moves that hurt.</p>}
       {summary.saved > 0 && <HowItFelt workoutId={summary.workoutId} />}
       {levelUps.length > 0 && (
         <Section>

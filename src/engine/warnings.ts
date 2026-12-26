@@ -1,6 +1,6 @@
 // Rules E5-E8: overload, deload, pain, regression. Pain handling is conservative guidance, not medical advice.
 import { addDays, daysBetween, toDay, weekStart } from "./dates";
-import { isHold, previousStep } from "./progress";
+import { didHurt, entryMeetsTarget, isHold, previousStep } from "./progress";
 import type { Entry, Joint, Settings, Skill, Step, StepProgress } from "./types";
 
 export type WarningLevel = "info" | "warn" | "stop";
@@ -214,18 +214,29 @@ export interface RegressionSuggestion {
 
 export const REGRESSION_AFTER = 3;
 
-/** E8: the last 3 sessions on a step had no clean set. */
-export function regressionSuggestions(skills: Skill[], entries: Entry[]): RegressionSuggestion[] {
+/** Good sessions on the easier step that bring the harder one back, when none of them was the full amount. */
+const GOOD_SESSIONS_BACK = 3;
+
+/** Has the easier step gone well enough since `since` to try the harder one again? */
+function readyAgain(easier: Step, entries: Entry[], since: string, bodyweightKg?: number): boolean {
+  const done = entries.filter((e) => e.stepId === easier.id && e.date > since && e.feel !== "hard" && !didHurt(e) && e.sets.length);
+  return done.some((e) => entryMeetsTarget(easier, e, { achieveAfterCleanSessions: 1, bodyweightKg }))
+    || done.filter((e) => e.sets.every((s) => s.clean)).length >= GOOD_SESSIONS_BACK;
+}
+
+/** E8: the last 3 sessions on a step had no clean set, and the easier step hasn't been done well since. */
+export function regressionSuggestions(skills: Skill[], entries: Entry[], bodyweightKg?: number): RegressionSuggestion[] {
   const out: RegressionSuggestion[] = [];
   for (const skill of skills) {
     for (const step of skill.steps) {
       const last = entries
-        .filter((e) => e.stepId === step.id)
+        .filter((e) => e.stepId === step.id && e.sets.length)
         .sort((a, b) => b.date.localeCompare(a.date))
         .slice(0, REGRESSION_AFTER);
       if (last.length < REGRESSION_AFTER) continue;
-      if (last.every((e) => e.sets.length > 0 && e.sets.every((s) => !s.clean))) {
+      if (last.every((e) => e.sets.every((s) => !s.clean))) {
         const prev = previousStep(skill, step);
+        if (prev && readyAgain(prev, entries, last[0].date, bodyweightKg)) continue;
         const s: RegressionSuggestion = { stepId: step.id };
         if (prev) s.previousStepId = prev.id;
         if (step.regression) s.regression = step.regression;

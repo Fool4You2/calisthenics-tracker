@@ -8,10 +8,11 @@ import { isPassed, nextUp, skillCompletion } from "../../engine/progress";
 import { deloadTarget } from "../../engine/warnings";
 import { OTHER, workoutsOn } from "../../engine/dayChoice";
 import { listText, MUSCLE_NAMES } from "../../engine/readPlan";
-import { AUTO, changeText, easedText, SLOT_WORDS, whyText } from "../../engine/session";
+import { AUTO, changeText, easedText, restingText, SLOT_WORDS, whyText } from "../../engine/session";
 import { buildMySessions, logBodyweight, saveSettings, setDayIntensity, toggleHabit } from "../actions";
 import { EQUIPMENT_LABELS } from "../../data/skills";
 import { GoalProgress } from "../components/GoalProgress";
+import { HomeScreenNote } from "../components/HomeScreenNote";
 import { Button, cx, fmtDate, fmtValue, IntensityPicker, isHoldMetric, LinkButton, lowerFirst, Page, Panel, PriorityTag, Section, WarningCard } from "../components/ui";
 import { stepLabel, useApp } from "../data";
 import { href } from "../router";
@@ -49,6 +50,7 @@ export function TodayScreen() {
         </Panel>
       )}
       <WeekStrip />
+      <HomeScreenNote canHide />
 
       {!settings.onboarded && (
         <Panel className="mb-5 border border-amber/40">
@@ -194,7 +196,7 @@ function BuiltForYou({ goal, first }: { goal?: string; first: boolean }) {
         {deload.isDeload && <p className="mt-2 text-sm text-steel">It's your easy week, so today is lighter whatever you pick.</p>}
         {session.lightDay && <p className="mt-2 text-sm text-steel">You trained yesterday, so the muscles that worked hard rest today.</p>}
         {session.spared.length > 0 && <p className="mt-2 text-sm text-steel">Your own workout yesterday trained your {listText(session.spared.map((s) => SLOT_WORDS[s]))}, so they rest today.</p>}
-        {session.resting.length > 0 && <p className="mt-2 text-sm text-coral">Nothing here puts weight on your {session.resting.filter((j) => j !== "other").join(" or ") || "sore spot"} until the pain has been gone for two weeks.</p>}
+        {session.resting.length > 0 && <p className="mt-2 text-sm text-coral">{restingText(session.resting)}</p>}
         <ol className="my-3 divide-y divide-line">
           {session.items.map((i) => (
             <li key={i.step.id}>

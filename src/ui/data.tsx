@@ -110,7 +110,7 @@ function useAppDataRaw(): AppData | undefined {
       bodyweightKg,
       deload,
       warnings,
-      regressions: regressionSuggestions(sortedSkills, entries).filter((r) => activeIds.has(r.stepId)),
+      regressions: regressionSuggestions(sortedSkills, entries, bodyweightKg).filter((r) => activeIds.has(r.stepId)),
       dose: doseHints(sortedSkills, entries, progress, new Date()),
       today,
     };

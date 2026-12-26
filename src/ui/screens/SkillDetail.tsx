@@ -289,7 +289,7 @@ function StepPanel({ skill, step }: { skill: Skill; step: Step }) {
   const [editing, setEditing] = useState(false);
   const [del, setDel] = useState<number | null>(null);
 
-  const chart = history.map((e) => ({
+  const chart = history.filter((e) => e.sets.length).map((e) => ({
     date: fmtDate(e.date),
     best: Math.max(0, ...e.sets.filter((s) => s.clean && !s.assisted).map((s) => s.value)),
     any: Math.max(0, ...e.sets.map((s) => s.value)),
@@ -376,7 +376,7 @@ function StepPanel({ skill, step }: { skill: Skill; step: Step }) {
                     </span>
                   ))}
                   {e.deload && <span className="text-steel"> easy week</span>}
-                  {e.pain?.some((x) => x.level > 0) && <span className="text-coral"> pain</span>}
+                  {e.pain?.some((x) => x.level > 0) && <span className="text-coral">{e.sets.length ? " pain" : "stopped: it hurt"}</span>}
                 </span>
                 <button className="min-h-11 px-2 text-mute" onClick={() => setDel(e.id!)} aria-label="Delete session">Delete</button>
               </li>

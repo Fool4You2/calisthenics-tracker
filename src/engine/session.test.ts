@@ -4,7 +4,7 @@ import { defaultSettings } from "../data/startingState";
 import { addDays } from "./dates";
 import { goalChoices } from "./goal";
 import { computeProgress, isPassed } from "./progress";
-import { buildSession, canDo, levelsFrom, slotOf, trainingFor, type Session } from "./session";
+import { buildSession, canDo, levelsFrom, restingText, slotOf, trainingFor, type Session } from "./session";
 import type { EndGoal, Entry, Equipment, Feel, Intensity, Override, PainFlag, Skill } from "./types";
 import { workload } from "./workload";
 
@@ -133,6 +133,11 @@ describe("more or less work, from what was logged", () => {
     const pain: PainFlag[] = [{ joint: "wrist", level: 2 }];
     expect(after(log("PU1", day(1), plan, [7, 7, 7], { pain }))).toMatchObject({ value: 6, change: "down" });
   });
+  it("goes down when pain stopped it before the first set", () => {
+    const stopped = log("PU1", day(3), plan, [], { pain: [{ joint: "wrist", level: 2 }] });
+    expect(after(log("PU1", day(1), plan, [7, 7, 7]), stopped).value).toBeLessThan(after(log("PU1", day(1), plan, [7, 7, 7])).value);
+    expect(after({ ...stopped, plan: undefined }).value).toBe(6); // a first go starts at 7
+  });
   it("eases off after more than two weeks away", () => {
     const e = [log("PU1", "2026-11-10", { sets: 3, value: 10 }, [10, 10, 10])];
     expect(workload(step("PU1"), e, o)).toMatchObject({ value: 8, change: "break" });
@@ -164,6 +169,82 @@ describe("pain", () => {
     expect(s.items.map((i) => slotOf(i.step.skillId))).not.toContain("balance");
     expect(s.items.length).toBeGreaterThan(0);
   });
+
+  /** Everything that puts body weight on the joint, or pulls hard on it. */
+  const LOADS: Record<"wrist" | "elbow" | "shoulder", string[]> = {
+    wrist: ["HS", "AB", "PR", "OA", "PU", "DP", "HSU", "OPU", "PL", "CP", "HFL", "MU"],
+    elbow: ["HS", "AB", "PR", "OA", "PU", "DP", "HSU", "OPU", "PL", "CP", "HFL", "MU", "PB", "FL", "BL", "OAP", "CO1", "CO2"],
+    shoulder: ["HS", "AB", "PR", "OA", "PU", "DP", "HSU", "OPU", "PL", "CP", "HFL", "MU", "PB", "FL", "BL", "OAP", "CO1", "CO2"],
+  };
+  it.each(["wrist", "elbow", "shoulder"] as const)("puts nothing on a sore %s, for any goal, level or amount of work", (joint) => {
+    for (const g of goalChoices(SKILLS)) for (const numbers of [{}, athlete.numbers]) for (const intensity of ["easy", "medium", "hard"] as const) {
+      const s = person({ goal: { skillId: g.skillId, stepId: g.stepId }, numbers, equipment: ALL, intensity }).session([hurt("PU1", 3, joint)]);
+      for (const i of s.items) expect(LOADS[joint].some((x) => x === i.step.id || x === i.step.skillId), `${i.step.id} for ${g.skillId} on ${intensity}`).toBe(false);
+      expect(s.items.length).toBeGreaterThan(0);
+    }
+  });
+  it("leaves out every move of the kind that hurt somewhere else, like a knee", () => {
+    const p = person({ goal: goalOf("PS"), numbers: { squats: 30 } });
+    expect(p.session().items.map((i) => i.slot)).toContain("legs");
+    expect(p.session([hurt("PS2", 3, "other")]).items.map((i) => i.slot)).not.toContain("legs");
+    const often = ["2026-12-15", "2026-12-17", "2026-12-19"].map((d) => log("SQ1", d, { sets: 3, value: 5 }, [5, 5, 5], { pain: [{ joint: "other" as const, level: 2 as const }] }));
+    expect(p.session(often).items.map((i) => i.slot)).not.toContain("legs");
+  });
+  it("only promises what the session keeps to", () => {
+    expect(restingText([])).toBeUndefined();
+    expect(restingText(["wrist", "elbow"])).toMatch(/puts weight on your wrist or elbow until/);
+    expect(restingText(["other"])).not.toMatch(/nothing/i);
+    expect(restingText(["wrist", "other"])).toMatch(/your wrist until.*like the ones that hurt/);
+    // Pain on an exercise the app doesn't know: there's nothing it can leave out, so it doesn't say so.
+    expect(person(beginner).session([hurt("free:Running", 3, "other")]).resting).toEqual([]);
+  });
+});
+
+describe("a try at something far too hard", () => {
+  it("never puts it in the next workout, for any goal", () => {
+    for (const g of goalChoices(SKILLS)) for (const sets of [[{ value: 1, clean: false }], [{ value: 0, clean: false }]]) {
+      const p = person({ goal: { skillId: g.skillId, stepId: g.stepId }, equipment: ALL });
+      if (!step(g.stepId).requires.length) continue;
+      expect(ids(p.session([{ stepId: g.stepId, date: "2026-12-18T10:00:00", sets }])), g.stepId).toEqual(ids(p.session([log("CO1", "2026-12-18", { sets: 1, value: 1 }, [1])])));
+    }
+  });
+  it("doesn't take one good second of a full planche as being ready for it", () => {
+    expect(ids(person({ goal: goalOf("PL"), equipment: ALL }).session([log("PL6", "2026-12-18", { sets: 1, value: 5 }, [1])]))).not.toContain("PL6");
+  });
+  it("still trusts someone who can nearly do it", () => {
+    expect(ids(person({ goal: goalOf("PL"), equipment: ALL }).session([log("PL6", "2026-12-18", { sets: 1, value: 5 }, [4])]))).toContain("PL6");
+  });
+});
+
+describe("after three poor sessions on a step", () => {
+  const who = person(beginner);
+  who.overrides.push(...["PU1", "PU2", "PU3"].map((stepId): Override => ({ stepId, status: "achieved" })));
+  const poor = ["2026-12-10", "2026-12-12", "2026-12-14"].map((d) => log("PU4", d, { sets: 1, value: 3 }, [1], { sets: [{ value: 1, clean: false }] }));
+  const push = (more: Entry[]) => who.session([...poor, ...more], "2026-12-28").items.find((i) => i.slot === "push")!;
+  const easier = (day: string, values: number[], extra: Partial<Entry> = {}) => log("PU3", day, { sets: 3, value: values[0] }, values, extra);
+
+  it("goes one step easier", () => expect([push([]).step.id, push([]).why]).toEqual(["PU3", "stepBack"]));
+  it("brings the harder step back once the easier one is done in full", () => {
+    expect(push([easier("2026-12-16", [5, 5, 5])]).step.id).toBe("PU3");
+    expect(push([easier("2026-12-16", [8, 8, 8])]).step.id).toBe("PU4");
+  });
+  it("doesn't hold one sloppy extra set against a full session", () => {
+    const full = easier("2026-12-16", [8, 8, 8]);
+    expect(push([{ ...full, sets: [...full.sets, { value: 6, clean: false }] }]).step.id).toBe("PU4");
+  });
+  it("brings it back after three good sessions on the easier one, even below its target", () => {
+    const good = ["2026-12-16", "2026-12-18", "2026-12-20"].map((d) => easier(d, [6, 6, 6]));
+    expect(push(good.slice(0, 2)).step.id).toBe("PU3");
+    expect(push(good).step.id).toBe("PU4");
+  });
+  it("doesn't count easier sessions that hurt or felt too hard", () => {
+    expect(push([easier("2026-12-16", [8, 8, 8], { feel: "hard" })]).step.id).toBe("PU3");
+    expect(push([easier("2026-12-16", [8, 8, 8], { pain: [{ joint: "other", level: 2 }] })]).step.id).not.toBe("PU4");
+  });
+  it("still leads to the goal", () => {
+    const failed = ["2026-12-17", "2026-12-18", "2026-12-19"].map((d) => ({ stepId: "HS1", date: `${d}T10:00:00`, sets: [{ value: 0, clean: false }] }));
+    expect(follow({ ...beginner, equipment: ALL }, 200, failed)).toBeLessThan(200);
+  });
 });
 
 describe("training two days in a row", () => {
@@ -177,10 +258,10 @@ describe("training two days in a row", () => {
 });
 
 /** Train every other day, doing exactly what each session asks, and see how long the goal takes. */
-function follow(who: Person, limit: number) {
+function follow(who: Person, limit: number, before: Entry[] = []) {
   const p = person(who);
   const goal = who.goal as { stepId: string };
-  let entries: Entry[] = [];
+  let entries: Entry[] = before;
   for (let n = 1; n <= limit; n++) {
     const today = addDays("2026-12-21", n * 2);
     const s = p.session(entries, today);

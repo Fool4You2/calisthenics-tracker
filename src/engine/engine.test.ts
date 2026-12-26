@@ -6,7 +6,7 @@ import { kgToGoal, latestBodyweight, pctOfBodyweight, progressToTarget, sevenDay
 import { addDays, daysBetween, weekStart } from "./dates";
 import { doseHints } from "./dose";
 import { evaluateGate, manualKey } from "./gates";
-import { computeProgress, entryMeetsTarget, isPassed, nextUp, skillCompletion } from "./progress";
+import { computeProgress, entryMeetsTarget, isPassed, nextUp, previousStep, skillCompletion } from "./progress";
 import type { Entry, Override, Skill, Step } from "./types";
 import {
   capWarning, deloadInfo, deloadTarget, painWarnings, regressionSuggestions,
@@ -79,7 +79,8 @@ describe("E1 achievement", () => {
   });
   it("unclean or assisted sets do not count", () => {
     const e = [hold("CP2", "2026-12-01", [30, 30, 30], false), hold("CP2", "2026-12-03", [30, 30, 30], false)];
-    expect(computeProgress(SKILLS, e, [], ctx).CP2.status).toBe("in_progress");
+    expect(computeProgress(SKILLS, e, [{ stepId: "CP1b", status: "achieved" }], ctx).CP2.status).toBe("in_progress");
+    expect(computeProgress(SKILLS, e, [], ctx).CP2.status).toBe("locked"); // failed tries don't open a locked step
     const a: Entry = { stepId: "MU2", date: "2026-12-01T10:00", sets: [{ value: 5, clean: true, assisted: true }] };
     expect(entryMeetsTarget(step("MU2"), a, ctx)).toBe(false);
   });
@@ -312,6 +313,56 @@ describe("E7 pain", () => {
   it("persisting pain (3 days) says stop", () => {
     const w = painWarnings([pained("2026-12-08", 2), pained("2026-12-11", 2), pained("2026-12-14", 2)], "2026-12-15");
     expect(w[0].level).toBe("stop");
+  });
+});
+
+describe("moving up and pain", () => {
+  const pl1 = (day: string, level?: 1 | 2 | 3) => hold("PL1", day, [10, 10, 10], true, level ? { pain: [{ joint: "wrist", level }] } : {});
+  const status = (...e: Entry[]) => computeProgress(SKILLS, e, [], ctx).PL1.status;
+  it("doesn't count sessions with moderate or sharp pain", () => {
+    expect(status(pl1("2026-12-01", 2), pl1("2026-12-03", 2))).not.toBe("achieved");
+    expect(status(pl1("2026-12-01"), pl1("2026-12-03", 3))).not.toBe("achieved");
+  });
+  it("starts the count again after a session that hurt", () => {
+    expect(status(pl1("2026-12-01"), pl1("2026-12-03", 2), pl1("2026-12-05"))).not.toBe("achieved");
+    expect(status(pl1("2026-12-01"), pl1("2026-12-03", 2), pl1("2026-12-05"), pl1("2026-12-07"))).toBe("achieved");
+  });
+  it("still counts sessions with slight pain", () => {
+    expect(status(pl1("2026-12-01", 1), pl1("2026-12-03", 1))).toBe("achieved");
+  });
+  it("copes with an exercise stopped before the first set", () => {
+    const stopped: Entry = { stepId: "PL1", date: "2026-12-03T10:00:00", sets: [], pain: [{ joint: "wrist", level: 3 }] };
+    expect(status(pl1("2026-12-01"), stopped)).not.toBe("achieved");
+    expect(painWarnings([stopped], "2026-12-04")[0].level).toBe("stop");
+    expect(regressionSuggestions(SKILLS, [...["2026-12-01", "2026-12-02", "2026-12-03"].map((d) => hold("PL3", d, [2], false)), { ...stopped, stepId: "PL3", date: "2026-12-04T10:00:00" }])).toHaveLength(1);
+  });
+});
+
+describe("the easier step before a step", () => {
+  it("is one the step builds on, never just the one listed above it", () => {
+    for (const skill of SKILLS) for (const s of skill.steps) {
+      const prev = previousStep(skill, s);
+      if (prev) expect(s.requires, `${prev.id} before ${s.id}`).toContain(prev.id);
+    }
+  });
+  it("isn't a handstand for the elbow lever", () => {
+    const by = (id: string) => SKILLS.find((s) => s.id === id)!;
+    expect(previousStep(by("AB"), step("AB4a"))).toBeUndefined();
+    expect(previousStep(by("PR"), step("PR4"))?.id).toBe("PR2");
+    expect(previousStep(by("PL"), step("PL3"))?.id).toBe("PL2");
+  });
+});
+
+describe("going upside down", () => {
+  const before = (id: string, seen = new Set<string>()): Set<string> => {
+    for (const r of step(id).requires) if (!seen.has(r)) before(r, seen.add(r));
+    return seen;
+  };
+  it("teaches getting down safely before wall handstands for push-ups", () => {
+    for (const id of ["HSU2", "HSU3", "HSU4", "HSU5"]) expect(before(id), id).toContain("HS2b");
+  });
+  it("says how to come down on the first step that goes up", () => {
+    for (const id of ["HS2", "HSU2"]) expect(step(id).cues.join(" "), id).toMatch(/to come down, walk/i);
   });
 });
 

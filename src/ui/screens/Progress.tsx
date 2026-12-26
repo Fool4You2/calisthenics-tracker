@@ -11,11 +11,12 @@ export function ProgressScreen({ stepId }: { stepId?: string }) {
   const data = useApp();
   const { entries, habitLogs, today, skills } = data;
 
-  const loggedSteps = [...new Set(entries.map((e) => e.stepId))];
+  // An exercise stopped by pain before the first set has nothing to show here.
+  const loggedSteps = [...new Set(entries.filter((e) => e.sets.length).map((e) => e.stepId))];
   const selected = stepId && loggedSteps.includes(stepId) ? stepId : loggedSteps[loggedSteps.length - 1];
   const metric = selected ? metricOf(data, selected) : "reps";
   const series = entries
-    .filter((e) => e.stepId === selected)
+    .filter((e) => e.stepId === selected && e.sets.length)
     .map((e) => ({ date: fmtDate(e.date), best: Math.max(0, ...e.sets.filter((s) => s.clean && !s.assisted).map((s) => s.value)) }));
 
   // Weekly volume per active skill over the last 8 weeks (seconds for holds, reps for reps).

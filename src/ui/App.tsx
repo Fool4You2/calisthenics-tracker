@@ -42,7 +42,7 @@ function Shell() {
   let screen;
   switch (head) {
     case "skills": screen = <SkillsScreen />; break;
-    case "skill": screen = <SkillDetailScreen skillId={a} stepId={b} />; break;
+    case "skill": screen = <SkillDetailScreen key={a} skillId={a} stepId={b} />; break;
     case "log": screen = <LoggerScreen stepId={route.query.get("step") ?? undefined} templateId={route.query.get("template") ?? undefined} />; break;
     case "goals": screen = <GoalsScreen />; break;
     case "progress": screen = <ProgressScreen stepId={a} />; break;

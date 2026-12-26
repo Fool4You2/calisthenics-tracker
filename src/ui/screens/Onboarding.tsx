@@ -16,6 +16,7 @@ import { GoalPicker, isGoalSet } from "../components/GoalPicker";
 import { blankWorkout, DayPicker, isComplete, PhotoPicker, PlanEditor, type Photo } from "../components/PlanPhotos";
 import { Button, cx, Field, IntensityPicker, Page, Panel } from "../components/ui";
 import { useApp } from "../data";
+import { askToKeep } from "../keepSafe";
 import { navigate } from "../router";
 
 const TITLES = {
@@ -145,6 +146,7 @@ export function OnboardingScreen() {
       await chooseGoal(newGoal, skills, progress);
     }
     await saveSettings({ onboarded: true });
+    void askToKeep(navigator.storage);
     navigate("/");
   };
 

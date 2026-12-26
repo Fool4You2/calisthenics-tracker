@@ -55,6 +55,20 @@ describe("plain-language wording on a device", () => {
     expect(pl2.prescription).toBe("3 sets of 6-8");
   });
 
+  it("adds how to come down to handstand tips saved before it was there", async () => {
+    const d = new TrackerDB("wording-come-down");
+    await ensureSeeded(d, "2026-12-14");
+    const hsu = (await d.skills.get("HSU"))!;
+    await d.skills.update("HSU", { steps: hsu.steps.map((s) => (s.id === "HSU2" ? { ...s, requires: ["HSU1"], cues: ["The same straight body as the chest-to-wall handstand."] } : s)) });
+    const hs = (await d.skills.get("HS"))!;
+    await d.skills.update("HS", { steps: hs.steps.map((s) => (s.id === "HS2" ? { ...s, cues: ["Start in a push-up position with your feet at the wall, then walk your feet up and your hands in.", "Bring your hands in until they're under your hips.", "Arms straight, shoulders pushed up toward your ears."] } : s)) });
+    await ensureSeeded(d, "2026-12-16");
+    const hsu2 = (await d.skills.get("HSU"))!.steps.find((s) => s.id === "HSU2")!;
+    expect(hsu2.cues.join(" ")).toMatch(/to come down/i);
+    expect(hsu2.requires).toContain("HS2b");
+    expect((await d.skills.get("HS"))!.steps.find((s) => s.id === "HS2")!.cues.join(" ")).toMatch(/to come down/i);
+  });
+
   it("leaves text the person wrote themselves alone", async () => {
     const d = await oldDevice("wording-edited");
     await ensureSeeded(d, "2026-12-16");

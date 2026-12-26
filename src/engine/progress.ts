@@ -32,8 +32,12 @@ function countPerSide(step: Step, sets: SetRecord[]): number {
   return Math.min(left, right);
 }
 
-/** Does one session (entry) meet the step's pass criterion with clean form? */
+/** Moderate or sharp pain was logged with it. */
+export const didHurt = (entry: Entry) => !!entry.pain?.some((p) => p.level >= 2);
+
+/** Does one session (entry) meet the step's pass criterion with clean form, and without hurting? */
 export function entryMeetsTarget(step: Step, entry: Entry, ctx: ProgressContext): boolean {
+  if (didHurt(entry)) return false;
   const ok = entry.sets.filter((s) => countable(step, s, ctx));
   const needed = step.sets ?? 1;
   if (countPerSide(step, ok.filter((s) => s.value >= step.target)) >= needed) return true;
@@ -145,7 +149,8 @@ export function computeProgress(
     if (d.achievedOn) status = o?.status === "maintenance" ? "maintenance" : "achieved";
     else if (o?.status && PASSED.includes(o.status)) status = o.status;
     else if (step.implied && passed.has(step.id) && !o?.skipped) status = "achieved";
-    else if (d.count > 0) status = "in_progress";
+    // Trying a step that's still locked doesn't make it the one to train, unless they got at least halfway.
+    else if (d.count > 0 && (prereqsMet || d.best >= step.target / 2)) status = "in_progress";
     else if (o?.status) status = o.status;
     else status = prereqsMet ? "available" : "locked";
 
@@ -182,9 +187,12 @@ export function skillCompletion(skill: Skill, progress: Record<string, StepProgr
   return req.filter((s) => isPassed(progress[s.id])).length / req.length;
 }
 
-/** Step just before this one in the ladder (non-optional), used for regressions (E8). */
+/**
+ * The easier step this one builds on, in the same skill (non-optional), used for regressions (E8).
+ * Not simply the one listed above it: a skill can hold two separate ladders, like the crow and the elbow lever.
+ */
 export function previousStep(skill: Skill, step: Step): Step | undefined {
-  return [...skill.steps]
-    .filter((s) => !s.optional && s.order < step.order)
+  return skill.steps
+    .filter((s) => !s.optional && step.requires.includes(s.id))
     .sort((a, b) => b.order - a.order)[0];
 }

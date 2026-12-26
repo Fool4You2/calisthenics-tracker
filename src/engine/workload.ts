@@ -1,7 +1,7 @@
 // How much to do on one step today: starts below the target, then goes up or down with what gets logged.
 // Everything is worked out from the log each time, so deleting or fixing an entry corrects the plan too.
 import { daysBetween, toDay } from "./dates";
-import { entryMeetsTarget, isEachSide, isHold } from "./progress";
+import { didHurt, entryMeetsTarget, isEachSide, isHold } from "./progress";
 import type { Dose, Entry, Intensity, Step } from "./types";
 
 export const BREAK_DAYS = 14;
@@ -44,12 +44,12 @@ export function workload(step: Step, entries: Entry[], o: WorkloadOptions): Work
   const clamp = (n: number) => Math.max(floorOf(step), Math.min(cap, Math.round(n)));
   const up = (n: number) => clamp(n + Math.max(1, Math.round(n * 0.12)));
   const down = (n: number) => clamp(n - Math.max(1, Math.round(n * 0.15)));
-  const log = entries.filter((e) => e.stepId === step.id && !e.deload && e.sets.length).sort((a, b) => a.date.localeCompare(b.date));
+  const log = entries.filter((e) => e.stepId === step.id && !e.deload && (e.sets.length || didHurt(e))).sort((a, b) => a.date.localeCompare(b.date));
   const ctx = { achieveAfterCleanSessions: 1, bodyweightKg: o.bodyweightKg };
 
   // Small targets (1 to 3 reps) can't sensibly be cut down.
   const first = clamp((o.best ? Math.min(o.best, step.target) : step.target) * START[o.intensity]);
-  let v = log.length ? log[0].plan?.value ?? Math.max(1, reached(step, log[0], step.sets ?? 1)) : first;
+  let v = log.length ? log[0].plan?.value ?? (log[0].sets.length ? Math.max(1, reached(step, log[0], step.sets ?? 1)) : first) : first;
   v = clamp(v);
   let change: Change = "first";
   let misses = 0;
@@ -58,8 +58,7 @@ export function workload(step: Step, entries: Entry[], o: WorkloadOptions): Work
     const before = v;
     const sets = e.plan?.sets ?? step.sets ?? 1;
     const did = reached(step, e, sets);
-    const hurt = e.pain?.some((p) => p.level >= 2);
-    if (hurt) {
+    if (didHurt(e)) {
       v = down(v);
       misses = 0;
     } else if (did >= (e.plan?.value ?? v) || entryMeetsTarget(step, e, ctx)) {

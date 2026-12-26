@@ -1,7 +1,7 @@
 // Builds a session for one person: from their goal, level, equipment, log, pain and chosen level of effort.
 import type { Around } from "./dayChoice";
 import { addDays, daysBetween, toDay } from "./dates";
-import { entryMeetsTarget, isPassed, nextUp, previousStep } from "./progress";
+import { didHurt, entryMeetsTarget, isPassed, nextUp, previousStep } from "./progress";
 import type { DayKey, Dose, EndGoal, Entry, Equipment, Intensity, Joint, Settings, Skill, Step, StepProgress } from "./types";
 import { PAIN_WINDOW_DAYS, regressionSuggestions } from "./warnings";
 import { isEachSide, isHold } from "./progress";
@@ -26,8 +26,14 @@ const FALLBACK: Record<Slot, string[]> = {
   balance: [], push: ["PU"], pull: ["PB"], legs: ["SQ"], core: ["CO"],
 };
 const STRENGTH: Slot[] = ["push", "pull", "legs"];
-/** Slots left out while a joint has had sharp or lasting pain. */
-const PAIN_SLOTS: Record<Joint, Slot[]> = { wrist: ["balance", "push"], elbow: ["push", "pull", "balance"], shoulder: ["push", "pull", "balance"], other: [] };
+/** Slots, and skills or steps in other slots, that load a joint. They're left out while it has had sharp or lasting pain. */
+const PAIN_LOADS: Record<Exclude<Joint, "other">, { slots: Slot[]; also: string[] }> = {
+  // Muscle-ups and dips end with the body pushed up on the hands.
+  wrist: { slots: ["balance", "push"], also: ["CP", "HFL", "MU"] },
+  // Planks rest on the forearms.
+  elbow: { slots: ["balance", "push", "pull"], also: ["CP", "HFL", "CO1", "CO2"] },
+  shoulder: { slots: ["balance", "push", "pull"], also: ["CP", "HFL", "CO1", "CO2"] },
+};
 
 export interface SessionInput {
   skills: Skill[];
@@ -131,11 +137,14 @@ export function buildSession(input: SessionInput): Session {
   const stepById = new Map(skills.flatMap((s) => s.steps).map((s) => [s.id, s]));
   const doable = (s: Step) => canDo(s, skillById.get(s.skillId)!, eq);
 
-  const resting = restingJoints(entries, today);
-  const barred = new Set<Slot>(resting.flatMap((j) => PAIN_SLOTS[j]));
   const recent = entries.filter((e) => daysBetween(toDay(e.date), today) < PAIN_WINDOW_DAYS);
+  // "Other" could be a knee or a back, so leave out every move of the kinds that hurt.
+  const hurtElsewhere = recent.filter((e) => stepById.has(e.stepId) && e.pain?.some((p) => p.joint === "other" && p.level >= 2)).map((e) => slotOf(stepById.get(e.stepId)!.skillId));
+  const resting = restingJoints(entries, today).filter((j) => j !== "other" || hurtElsewhere.length);
+  const loads = resting.map((j) => (j === "other" ? { slots: hurtElsewhere, also: [] } : PAIN_LOADS[j]));
+  const barred = (s: Step) => loads.some((l) => l.slots.includes(slotOf(s.skillId)) || l.also.includes(s.skillId) || l.also.includes(s.id));
   const sharp = new Set(recent.filter((e) => e.pain?.some((p) => p.level === 3)).map((e) => stepById.get(e.stepId)?.skillId));
-  const struggling = new Set(regressionSuggestions(skills, entries).map((r) => r.stepId));
+  const struggling = new Set(regressionSuggestions(skills, entries, input.bodyweightKg).map((r) => r.stepId));
 
   const yesterday = new Set(
     entries.filter((e) => toDay(e.date) === addDays(today, -1)).map((e) => stepById.get(e.stepId)?.skillId).filter((id): id is string => !!id).map(slotOf),
@@ -158,7 +167,7 @@ export function buildSession(input: SessionInput): Session {
     let step = found;
     const skill = skillById.get(step.skillId)!;
     const slot = slotOf(skill.id);
-    if (sharp.has(skill.id) || barred.has(slot) || (lightDay && yesterday.has(slot) && STRENGTH.includes(slot))) return;
+    if (sharp.has(skill.id) || barred(step) || (lightDay && yesterday.has(slot) && STRENGTH.includes(slot))) return;
     if (!doable(step)) {
       // Can't go further without the equipment: keep the hardest step they can do ticking over.
       const keep = skill.steps.filter((s) => isPassed(progress[s.id]) && !progress[s.id].skipped && s.metric !== "check" && doable(s)).at(-1);
@@ -167,7 +176,7 @@ export function buildSession(input: SessionInput): Session {
       why = "noEquipment";
     } else {
       const latest = entries.filter((e) => e.stepId === step.id).sort((a, b) => b.date.localeCompare(a.date))[0];
-      const hurt = latest && daysBetween(toDay(latest.date), today) < PAIN_WINDOW_DAYS && latest.pain?.some((p) => p.level >= 2);
+      const hurt = latest && daysBetween(toDay(latest.date), today) < PAIN_WINDOW_DAYS && didHurt(latest);
       const easier = previousStep(skill, step);
       if ((hurt || struggling.has(step.id)) && easier && doable(easier)) {
         step = easier;
@@ -177,7 +186,7 @@ export function buildSession(input: SessionInput): Session {
         if (swap) [step, why] = [swap, "swap"];
       }
     }
-    if (!picks.some((p) => p.step.id === step.id)) picks.push({ step, why, slot, ...(why === "noEquipment" && { waitingFor: found }) });
+    if (!barred(step) && !picks.some((p) => p.step.id === step.id)) picks.push({ step, why, slot, ...(why === "noEquipment" && { waitingFor: found }) });
   };
 
   /** What to do next on a skill, or on whatever it's waiting for. */
@@ -268,6 +277,16 @@ export function buildSession(input: SessionInput): Session {
     });
   const work = items.reduce((sum, i) => sum + seconds(i.step, i, settings.restTimerSec), 0);
   return { items, minutes: items.length ? Math.round((work / 60 + 10) / 5) * 5 : 0, lightDay, resting, spared: [...new Set(spared.filter((p) => around?.yesterday.includes(p.slot) && !chosen.includes(p)).map((p) => p.slot))] };
+}
+
+/** What's being left out because of pain, and until when. */
+export function restingText(resting: Joint[]): string | undefined {
+  const joints = resting.filter((j) => j !== "other");
+  const parts = [
+    joints.length && `Nothing here puts weight on your ${joints.join(" or ")} until the pain has been gone for two weeks.`,
+    resting.includes("other") && `Moves like the ones that hurt are left out until ${joints.length ? "then" : "the pain has been gone for two weeks"}.`,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" ") : undefined;
 }
 
 /** Steps someone can already do, going by a few numbers they know. */

@@ -1,8 +1,10 @@
 // The first thing everyone sees when they open the site: what the app is, and what it can lead to.
 import { SKILL_PLAIN } from "../../data/plain";
 import { FormFigure } from "../components/FormFigure";
+import { HomeScreenNote } from "../components/HomeScreenNote";
 import { cx, LinkButton } from "../components/ui";
 import { useApp } from "../data";
+import { href } from "../router";
 
 /** A few of the hardest skills in the library, by the step that shows each one finished. */
 const ELITE = [
@@ -16,10 +18,11 @@ const ELITE = [
 export function WelcomeScreen() {
   const { settings } = useApp();
   return (
-    <div className="mx-auto max-w-[480px] px-4 pb-32">
+    <div className="mx-auto max-w-[480px] px-4 pb-40">
       <h1 className="num pt-safe text-[3.25rem] font-700 leading-[0.95] tracking-tight text-balance">
         <span className="block pt-6">Your personal calisthenic app</span>
       </h1>
+      <div className="mt-5"><HomeScreenNote /></div>
       <h2 className="mt-5 mb-3 text-mute">Elite skills to work toward</h2>
       <ul className="grid grid-cols-2 gap-2">
         {ELITE.map((s) => (
@@ -36,6 +39,7 @@ export function WelcomeScreen() {
           <LinkButton to={settings.onboarded ? "/" : "/onboarding"} variant="primary" className="w-full !min-h-14 text-lg">
             {settings.onboarded ? "Open my training" : "Get started"}
           </LinkButton>
+          {!settings.onboarded && <a href={href("/settings/data")} className="flex min-h-11 items-center justify-center text-sm font-600 text-mute">I have a backup</a>}
         </div>
       </div>
     </div>
