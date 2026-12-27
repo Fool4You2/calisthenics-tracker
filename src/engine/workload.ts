@@ -1,7 +1,7 @@
 // How much to do on one step today: starts below the target, then goes up or down with what gets logged.
 // Everything is worked out from the log each time, so deleting or fixing an entry corrects the plan too.
 import { daysBetween, toDay } from "./dates";
-import { didHurt, entryMeetsTarget, isEachSide, isHold } from "./progress";
+import { didHurt, entryMeetsTarget, isEachSide, isHold, noneWorked } from "./progress";
 import type { Dose, Entry, Intensity, Step } from "./types";
 
 export const BREAK_DAYS = 14;
@@ -10,7 +10,8 @@ export const BREAK_DAYS = 14;
 const START: Record<Intensity, number> = { easy: 0.5, medium: 0.7, hard: 0.85 };
 const SETS: Record<Intensity, number> = { easy: 2, medium: 3, hard: 4 };
 
-const floorOf = (step: Step) => (isHold(step) ? Math.min(5, step.target) : 1);
+/** The least that is ever asked for. */
+export const floorOf = (step: Step) => (isHold(step) ? Math.min(5, step.target) : 1);
 
 /** The value reached in at least `sets` good sets (on both sides, for one-sided moves), or 0. */
 export function reached(step: Step, entry: Entry, sets: number): number {
@@ -18,6 +19,10 @@ export function reached(step: Step, entry: Entry, sets: number): number {
   const nth = (list: typeof good) => list.map((s) => s.value).sort((a, b) => b - a)[sets - 1] ?? 0;
   return isEachSide(step) ? Math.min(nth(good.filter((s) => s.side !== "R")), nth(good.filter((s) => s.side !== "L"))) : nth(good);
 }
+
+const sided = (e: Entry) => e.sets.some((s) => s.side);
+/** Did an exercise get less done than was asked? */
+const fellShort = (e: Entry) => !!e.plan && reached({ metric: sided(e) ? "reps_each_side" : "reps" } as Step, e, e.plan.sets) < e.plan.value;
 
 export type Change = "first" | "up" | "same" | "down" | "break" | "easyWeek";
 
@@ -54,6 +59,10 @@ export function workload(step: Step, entries: Entry[], o: WorkloadOptions): Work
   let change: Change = "first";
   let misses = 0;
   let last: number | undefined;
+  // "Too hard" is said about a whole workout. If something in it fell short, that's what it was about. If nothing did,
+  // everything stays the same once, and then grows again: doing it all in full is still progress.
+  let held = false;
+  const blamesOther = (e: Entry) => entries.some((x) => x !== e && x.stepId !== e.stepId && (e.workoutId ? x.workoutId === e.workoutId : toDay(x.date) === toDay(e.date)) && fellShort(x));
   for (const e of log) {
     const before = v;
     const sets = e.plan?.sets ?? step.sets ?? 1;
@@ -63,9 +72,10 @@ export function workload(step: Step, entries: Entry[], o: WorkloadOptions): Work
       misses = 0;
     } else if (did >= (e.plan?.value ?? v) || entryMeetsTarget(step, e, ctx)) {
       misses = 0;
-      if (e.feel !== "hard") v = Math.max(up(v), clamp(did));
+      held = e.feel === "hard" && !held && !blamesOther(e);
+      if (!held) v = Math.max(up(v), clamp(did));
       if (e.feel === "easy") v = up(v);
-    } else if (e.feel === "hard" || ++misses >= 2) {
+    } else if (e.feel === "hard" || noneWorked(e.sets) || ++misses >= 2) {
       v = down(v);
       misses = 0;
     }

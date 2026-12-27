@@ -1,18 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dayKeyOf } from "../../engine/dates";
-import { STARTING_EASIER, STRETCHES, warmUpFor, type WarmupPart } from "../../data/coach";
+import { STARTING_EASIER, stretchesFor, warmUpFor, type WarmupPart } from "../../data/coach";
 import { HOW_SESSIONS_WORK } from "../../data/help";
 import { STEP_PLAIN } from "../../data/plain";
 import { EQUIPMENT_LABELS } from "../../data/skills";
 import { goalView } from "../../engine/goal";
 import { neighboursOf } from "../../engine/ladder";
 import { doseText, levelUpStatus } from "../../engine/plain";
-import { computeProgress, didHurt, isPassed, nextUp } from "../../engine/progress";
+import { computeProgress, didHurt, easierStep, isPassed, nextUp } from "../../engine/progress";
 import { AUTO, canDo, changeText, easedText, whyText } from "../../engine/session";
 import type { Feel, Joint, Metric, SetRecord, Side, Step } from "../../engine/types";
 import { workload } from "../../engine/workload";
 import { markHabit, saveEntries, setFeel } from "../actions";
-import { entriesFrom, hurts, swapItem, toSave, type Draft, type DraftItem } from "../draft";
+import { COULD_NOT, entriesFrom, gaveUp, hurts, soreNow, swapItem, toSave, type Draft, type DraftItem } from "../draft";
 import { FormViewer, hasForm } from "../components/FormFigure";
 import { HoldTimer, RestBar, unlockAudio, useWakeLock } from "../components/timers";
 import {
@@ -58,20 +58,20 @@ function builtItems(data: AppData): DraftItem[] {
   return [
     {
       key: uid(), label: "Warm-up", prescription: "5 to 10 minutes", habitId: slots.has("push") || slots.has("balance") ? "PREP1" : undefined, ...blank,
-      parts: warmUpFor({ hands: slots.has("push") || slots.has("balance"), legs: slots.has("legs"), bar: data.settings.equipment.B === true }),
+      parts: warmUpFor({ hands: slots.has("push") || slots.has("balance"), legs: slots.has("legs"), bar: data.settings.equipment.B === true, sore: data.pain.resting }),
     },
     ...items.map((i) => ({
       key: uid(), stepId: i.step.id, label: i.step.name, metric: i.step.metric, plan: { sets: i.sets, value: i.value },
       why: [whyText(i, goal, EQUIPMENT_LABELS), easedText(i)].filter(Boolean).join(". "), change: changeText(i), ...blank,
     })),
-    { key: uid(), label: "Stretches", prescription: "about 3 minutes", parts: [STRETCHES], ...blank },
+    { key: uid(), label: "Stretches", prescription: "about 3 minutes", parts: [stretchesFor(data.pain.resting)], ...blank },
   ];
 }
 
 /** Warm-ups and stretches in people's own plans open into the moves too. */
 function partsFor(data: AppData, label: string): WarmupPart[] | undefined {
-  if (/warm-?up/i.test(label)) return warmUpFor({ hands: true, legs: false, bar: data.settings.equipment.B === true });
-  return /stretch/i.test(label) ? [STRETCHES] : undefined;
+  if (/warm-?up/i.test(label)) return warmUpFor({ hands: true, legs: false, bar: data.settings.equipment.B === true, sore: data.pain.resting });
+  return /stretch/i.test(label) ? [stretchesFor(data.pain.resting)] : undefined;
 }
 
 interface LevelUp {
@@ -195,6 +195,7 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
 
   const update = (key: string, fn: (i: DraftItem) => DraftItem) => setDraft({ ...draft, items: draft.items.map((i) => (i.key === key ? fn(i) : i)) });
   const logged = toSave(draft);
+  const sore = soreNow(draft, data.pain.resting);
   /** Open whatever comes after an item, once it's finished. */
   const openNext = (key: string) => {
     const rest = draft.items.slice(draft.items.findIndex((i) => i.key === key) + 1);
@@ -291,7 +292,9 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
               />
             ) : (
               <TickItem
-                item={item}
+                // Something may have started to hurt since the workout was put together.
+                item={item.parts && /stretch/i.test(item.label) ? { ...item, parts: [stretchesFor(sore)] } : item}
+                careful={sore.length > 0}
                 open={open === item.key}
                 onToggle={() => setOpen(open === item.key ? null : item.key)}
                 onDone={(done) => {
@@ -357,7 +360,7 @@ const JOINTS: Joint[] = ["wrist", "elbow", "shoulder", "other"];
 const PAIN_TEXT = ["None", "Slight", "Moderate", "Sharp"];
 
 /** The warm-up, the stretches, or anything else that is only ticked off. */
-function TickItem({ item, open, onToggle, onDone }: { item: DraftItem; open: boolean; onToggle: () => void; onDone: (done: boolean) => void }) {
+function TickItem({ item, careful, open, onToggle, onDone }: { item: DraftItem; careful: boolean; open: boolean; onToggle: () => void; onDone: (done: boolean) => void }) {
   const box = <span className={cx("flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 text-sm font-700", item.done ? "border-sage bg-sage text-bg" : "border-line")}>{item.done ? "✓" : ""}</span>;
   if (!item.parts) {
     return (
@@ -379,6 +382,7 @@ function TickItem({ item, open, onToggle, onDone }: { item: DraftItem; open: boo
       </button>
       {open && (
         <div className="px-4 pb-4">
+          {careful && <p className="mb-3 text-sm text-coral">Skip any move that hurts.</p>}
           {item.parts.map((part) => (
             <div key={part.title} className="mb-3">
               <p className="mb-1 text-sm font-600">{part.title}</p>
@@ -429,7 +433,7 @@ function ExerciseItem({
     if (isSideMetric(metric)) s.side = side;
     const n = Number(kg.replace(",", "."));
     if (weighted && n > 0) s.addedKg = n;
-    onChange((i) => ({ ...i, sets: [...i.sets, s] }));
+    onChange((i) => ({ ...i, sets: metric !== "check" && gaveUp(i) ? [s] : [...i.sets, s] }));
     if (isSideMetric(metric)) setSide(side === "L" ? "R" : "L");
     onSet();
   };
@@ -450,6 +454,8 @@ function ExerciseItem({
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sage text-sm font-700 text-bg" aria-label="Done">✓</span>
         ) : hurts(item) && !item.sets.length ? (
           <span className="shrink-0 text-sm font-600 text-coral">Stopped: it hurt</span>
+        ) : gaveUp(item) && metric !== "check" ? (
+          <span className="shrink-0 text-sm font-600 text-mute">Not yet</span>
         ) : item.sets.length > 0 && (
           <span className="num shrink-0 rounded-lg bg-raised px-2 py-1 text-lg font-600">{setsDone}{plan && metric !== "check" ? `/${plan.sets}` : ""}</span>
         )}
@@ -547,7 +553,7 @@ function ExerciseItem({
           )}
           {item.sets.length > 0 && <p className="mt-1 text-xs text-mute">Tap a set to switch it between good form and form broke.</p>}
 
-          {(finished || (hurts(item) && !item.sets.length)) && <Button variant="primary" size="lg" className="mt-3 w-full" onClick={onNext}>Next</Button>}
+          {(finished || gaveUp(item) || (hurts(item) && !item.sets.length)) && <Button variant="primary" size="lg" className="mt-3 w-full" onClick={onNext}>Next</Button>}
 
           <div className="mt-4 border-t border-line pt-3">
             <div className="flex flex-wrap gap-2">
@@ -563,7 +569,10 @@ function ExerciseItem({
                 Something hurts
               </Toggle>
             </div>
-            {tooHard && step && <Easier step={step} onSwap={onSwap} />}
+            {tooHard && step && !item.sets.length && (
+              <Easier step={step} onSwap={onSwap} onCouldNot={metric === "check" ? undefined : () => onChange((i) => ({ ...i, sets: [COULD_NOT] }))} />
+            )}
+            {gaveUp(item) && metric !== "check" && <p className="mt-3 text-sm">Saved as a try that didn't work, so the app makes it easier next time. Managed one after all? Just add it.</p>}
             {painOpen && (
               <div className="mt-3 space-y-2">
                 {JOINTS.map((j) => (
@@ -607,15 +616,17 @@ function ExerciseItem({
 }
 
 /** An easier way to do a move, or the easier move before it. */
-function Easier({ step, onSwap }: { step: Step; onSwap: (stepId: string) => void }) {
+function Easier({ step, onSwap, onCouldNot }: { step: Step; onSwap: (stepId: string) => void; onCouldNot?: () => void }) {
   const data = useApp();
-  const easier = neighboursOf(step, data.skills).easier.find((s) => canDo(s, data.skillById.get(s.skillId)!, data.settings.equipment));
+  const easier = [easierStep(data.skills, step), ...neighboursOf(step, data.skills).easier]
+    .find((s) => s && canDo(s, data.skillById.get(s.skillId)!, data.settings.equipment) && !data.pain.barred(s) && !data.pain.hurt(s).length);
   const tip = step.regression ?? STARTING_EASIER[step.id];
   return (
     <div className="mt-3 space-y-2 rounded-xl bg-raised p-3 text-sm">
       {tip && <p><span className="font-600">Make it easier:</span> {tip}</p>}
       {easier && <Button className="w-full !bg-line" onClick={() => onSwap(easier.id)}>Swap for: {easier.name}</Button>}
       {!tip && !easier && <p>Do fewer, and rest longer between sets.</p>}
+      {onCouldNot && <Button className="w-full" onClick={onCouldNot}>I tried and couldn't do it</Button>}
     </div>
   );
 }
@@ -666,7 +677,7 @@ function Picker({ onPick, onClose }: { onPick: (i: DraftItem) => void; onClose: 
 const FEELS: { feel: Feel; label: string; then: string }[] = [
   { feel: "easy", label: "Too easy", then: "Thanks. You'll get more next time." },
   { feel: "right", label: "About right", then: "Thanks. The app will add a little where you finished every set." },
-  { feel: "hard", label: "Too hard", then: "Thanks. Nothing goes up next time, and anything you couldn't finish goes down." },
+  { feel: "hard", label: "Too hard", then: "Thanks. Anything you couldn't finish goes down. If you finished it all, it stays the same next time." },
 ];
 
 function HowItFelt({ workoutId }: { workoutId: string }) {

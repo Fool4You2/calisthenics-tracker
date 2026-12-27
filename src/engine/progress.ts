@@ -35,6 +35,9 @@ function countPerSide(step: Step, sets: SetRecord[]): number {
 /** Moderate or sharp pain was logged with it. */
 export const didHurt = (entry: Entry) => !!entry.pain?.some((p) => p.level >= 2);
 
+/** Tried, but not one second or rep of it worked. */
+export const noneWorked = (sets: SetRecord[]) => sets.length > 0 && sets.every((s) => !s.clean && s.value === 0);
+
 /** Does one session (entry) meet the step's pass criterion with clean form, and without hurting? */
 export function entryMeetsTarget(step: Step, entry: Entry, ctx: ProgressContext): boolean {
   if (didHurt(entry)) return false;
@@ -110,21 +113,28 @@ export function computeProgress(
 
   // Smaller steps count as done once something that builds on them is done: nobody who can do 12 pull-ups
   // needs to be asked for their first one.
+  // Except a skill to tick off that belongs to another ladder: holding a handstand at the wall doesn't show
+  // that someone knows how to get out of one.
+  const mustBeShown = (from: string, req: string) => stepById.get(req)!.metric === "check" && stepById.get(req)!.skillId !== stepById.get(from)?.skillId;
   const seen = new Set<string>();
   const walk = (id: string) => {
     for (const req of stepById.get(id)?.requires ?? []) {
       if (seen.has(req)) continue;
       seen.add(req);
-      if (stepById.get(req)?.implied) passed.add(req);
+      if (stepById.get(req)?.implied && !mustBeShown(id, req)) passed.add(req);
       if (passed.has(req)) walk(req); // a gap further down proves nothing below it
     }
   };
   for (const id of earned) walk(id); // skipping a step proves nothing about the ones below it
 
+  // One good second or rep of a hard move is easily a slip of the finger, or luck, so that takes at least two.
+  const basic = new Set(skills.filter((s) => s.basic).map((s) => s.id));
+  const nearly = (step: Step) => derived.get(step.id)!.best >= Math.max(basic.has(step.skillId) ? 0 : 2, step.target / 2);
+
   // Already working on a step: don't send anyone back to the in-between steps under it in the same skill.
   for (const step of steps) {
-    const working = derived.get(step.id)!.best > 0 || ovById.get(step.id)?.status === "in_progress";
-    if (!working || skills.find((s) => s.id === step.skillId)?.basic) continue;
+    const working = nearly(step) || ovById.get(step.id)?.status === "in_progress";
+    if (!working || basic.has(step.skillId)) continue;
     for (const req of step.requires) {
       const r = stepById.get(req);
       if (r?.implied && r.skillId === step.skillId) {
@@ -150,7 +160,7 @@ export function computeProgress(
     else if (o?.status && PASSED.includes(o.status)) status = o.status;
     else if (step.implied && passed.has(step.id) && !o?.skipped) status = "achieved";
     // Trying a step that's still locked doesn't make it the one to train, unless they got at least halfway.
-    else if (d.count > 0 && (prereqsMet || d.best >= step.target / 2)) status = "in_progress";
+    else if (d.count > 0 && (prereqsMet || nearly(step))) status = "in_progress";
     else if (o?.status) status = o.status;
     else status = prereqsMet ? "available" : "locked";
 
@@ -196,3 +206,7 @@ export function previousStep(skill: Skill, step: Step): Step | undefined {
     .filter((s) => !s.optional && step.requires.includes(s.id))
     .sort((a, b) => b.order - a.order)[0];
 }
+
+/** Where to go back to when a step hurts or doesn't work: the one it names, or the one it builds on in its own skill. */
+export const easierStep = (skills: Skill[], step: Step): Step | undefined =>
+  step.easier ? skills.flatMap((s) => s.steps).find((s) => s.id === step.easier) : previousStep(skills.find((s) => s.id === step.skillId)!, step);

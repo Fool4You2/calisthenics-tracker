@@ -8,7 +8,7 @@ import { toDay } from "../engine/dates";
 import { aroundDay } from "../engine/dayChoice";
 import { doseHints, type DoseHint } from "../engine/dose";
 import { computeProgress } from "../engine/progress";
-import { buildSession, intensityFor, type Session } from "../engine/session";
+import { buildSession, intensityFor, painRules, type PainRules, type Session } from "../engine/session";
 import type {
   BodyEntry, Entry, Gate, Habit, HabitLog, Intensity, Metric, Override, Profile, SessionTemplate, Settings, Skill, Step, StepProgress,
 } from "../engine/types";
@@ -40,6 +40,8 @@ export interface AppData {
   today: string;
   /** How hard today should be. */
   intensity: Intensity;
+  /** What pain in the log rules out today. */
+  pain: PainRules;
   /** Today's session, built for this person. */
   session: Session;
   /** The session for any other day (YYYY-MM-DD), going by what's logged so far. */
@@ -89,8 +91,11 @@ function useAppDataRaw(): AppData | undefined {
       easyWeek: deloadInfo(settings, day).isDeload, bodyweightKg, around: aroundDay(settings, day),
     });
     const session = sessionFor(today);
+    const pain = painRules(sortedSkills, entries, today);
+    const waits = (id: string) => { const s = sortedSkills.flatMap((k) => k.steps).find((x) => x.id === id); return !!s && (pain.barred(s) || pain.hurt(s).length > 0); };
     return {
       intensity,
+      pain,
       session,
       sessionFor,
       skills: sortedSkills,
@@ -110,7 +115,7 @@ function useAppDataRaw(): AppData | undefined {
       bodyweightKg,
       deload,
       warnings,
-      regressions: regressionSuggestions(sortedSkills, entries, bodyweightKg).filter((r) => activeIds.has(r.stepId)),
+      regressions: regressionSuggestions(sortedSkills, entries, bodyweightKg).filter((r) => activeIds.has(r.stepId) && !waits(r.stepId)),
       dose: doseHints(sortedSkills, entries, progress, new Date()),
       today,
     };

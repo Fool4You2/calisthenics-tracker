@@ -109,13 +109,18 @@ const MU_OVER: Partial<Pose> = { at: [4, BAR_Y - 27], torso: 35, head: 50, armTo
 const MU_TOP: Partial<Pose> = { at: above(BAR_Y - 6, -1), torso: 8, head: 15, armTo: [0, BAR_Y - 6], hand: 90, leg: [172, 188], foot: 190, scap: { up: -1 } };
 /** The 3D head comes this far below the shoulder joint when upside down: the bottom of a push-up from the head just touching. */
 const HEAD_DROP = 35.2;
-/** Wall handstand push-ups: back to the wall, heels resting on it, head coming down toward the fingertips. */
-const HS_WALL = 37;
+/** Chest-to-wall handstand: belly facing the wall, toes on it. The way up is a walk, and so is the way down. */
+const WALL_HOLD: Drawn = {
+  frames: hold(hs({ torso: 176, arm: [176, 176], leg: [356, 356], foot: 356 })),
+  props: [FLOOR, { kind: "wall", x: -21, room: "right" }],
+};
+/** Wall handstand push-ups: facing the wall like the hold, hands a little further out, head coming down past the fingertips. */
+const HS_WALL: Prop = { kind: "wall", x: -32, room: "right" };
 const hspu = (floorY: number, props: Prop[], o: Partial<Pose> = {}, slow = 1.3, hands: Vec = [0, W]): Drawn => ({
   frames: [
-    { p: hsAt([0, hands[1] - 61.3], { armTo: hands, torso: 192, leg: [15.5, 15.5], foot: 17, ...o }), hold: 0.6 },
-    // The heels slide down the wall; the head comes down just in front of it.
-    { p: hsAt([23, floorY - HEAD_DROP], { armTo: hands, torso: 181, head: 176, leg: [6.3, 6.3], foot: 8, scap: { up: 0.3 }, ...o }), move: slow, hold: 0.3 },
+    { p: hsAt([0, hands[1] - 61.3], { armTo: hands, torso: 171, leg: [351, 351], foot: 351, ...o }), hold: 0.6 },
+    // The toes slide down the wall; the head comes down in front of the hands, away from it.
+    { p: hsAt([23, floorY - HEAD_DROP], { armTo: hands, torso: 162, head: 172, leg: [342, 342], foot: 342, scap: { up: 0.3 }, ...o }), move: slow, hold: 0.3 },
   ],
   props,
 });
@@ -238,10 +243,7 @@ export const DRAWN: Record<string, Drawn> = {
     tilt: 8,
     note: "Turned so you can see the hand tapping the opposite shoulder.",
   },
-  HS2: {
-    frames: hold(hs({ torso: 176, arm: [176, 176], leg: [356, 356], foot: 356 })),
-    props: [FLOOR, { kind: "wall", x: -21, room: "right" }],
-  },
+  HS2: WALL_HOLD,
   // Sideways, like a cartwheel: one hand stays down while the feet land one at a time.
   HS2b: {
     frames: [
@@ -359,16 +361,13 @@ export const DRAWN: Record<string, Drawn> = {
     ],
     props: [FLOOR, { kind: "box", x: -118, w: 52, h: 46 }],
   },
-  HSU2: {
-    frames: hold(hsAt([0, W - 61.4], { torso: 192, leg: [15.5, 15.5], foot: 17 }), 3),
-    props: [FLOOR, { kind: "wall", x: HS_WALL, room: "left" }],
-  },
-  HSU3: hspu(-10, [FLOOR, { kind: "wall", x: HS_WALL, room: "left" }, { kind: "mats", x: 6, w: 30, n: 2 }], {}, 3.5),
-  HSU4: hspu(-20, [FLOOR, { kind: "wall", x: HS_WALL, room: "left" }, { kind: "mats", x: 6, w: 30, n: 4 }]),
-  HSU5: hspu(0, [FLOOR, { kind: "wall", x: HS_WALL, room: "left" }]),
-  HSU4b: hspu(0, [FLOOR, { kind: "wall", x: HS_WALL, room: "left" }], {}, 1.6),
+  HSU2: WALL_HOLD,
+  HSU3: hspu(-10, [FLOOR, HS_WALL, { kind: "mats", x: 6, w: 30, n: 2 }], {}, 3.5),
+  HSU4: hspu(-20, [FLOOR, HS_WALL, { kind: "mats", x: 6, w: 30, n: 4 }]),
+  HSU5: hspu(0, [FLOOR, HS_WALL]),
+  HSU4b: hspu(0, [FLOOR, HS_WALL], {}, 1.6),
   // Hands up on parallettes, so the head goes down past them to the floor.
-  HSU6: hspu(0, [FLOOR, { kind: "wall", x: HS_WALL, room: "left" }, PARS], {}, 1.6, PAR),
+  HSU6: hspu(0, [FLOOR, HS_WALL, PARS], {}, 1.6, PAR),
   HSU7: {
     frames: [
       { p: hsAt([0, W - 61.4]), hold: 0.8 },

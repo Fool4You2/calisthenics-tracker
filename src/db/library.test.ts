@@ -33,6 +33,13 @@ describe("new built-in steps on a device that already has data", () => {
       expect(s.steps.map((t) => t.requires), def.id).toEqual(def.steps.map((t) => t.requires));
     }
   });
+  it("adds the easier move to go back to on steps saved without one", async () => {
+    const d = await oldDevice("lib-easier");
+    const bl = (await d.skills.get("BL"))!;
+    await d.skills.put({ ...bl, steps: bl.steps.map(({ easier: _e, ...t }) => t) });
+    await ensureSeeded(d, "2026-12-22");
+    expect((await d.skills.get("BL"))!.steps.find((t) => t.id === "BL2")!.easier).toBe("BL0");
+  });
   it("keeps edited targets, priorities, logs and progress", async () => {
     const d = await oldDevice("lib-keep");
     const cp = (await d.skills.get("CP"))!;

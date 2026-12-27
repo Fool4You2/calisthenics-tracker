@@ -75,6 +75,28 @@ describe("form library", () => {
   }
 });
 
+describe("wall handstands", () => {
+  // The belly faces left in these drawings, so facing the wall means the wall is on the left.
+  for (const id of ["HS2", "HSU2", "HSU3", "HSU4", "HSU4b", "HSU5", "HSU6"]) {
+    it(`${id}: faces the wall with the toes on it, as the tip for coming down says`, () => {
+      const wall = FORM[id].props.find((p) => p.kind === "wall")!;
+      if (wall.kind !== "wall") throw new Error("no wall");
+      expect(wall.room).toBe("right");
+      for (const f of FORM[id].frames) {
+        const b = resolve(f.p).body;
+        expect(Math.abs(b.toe[0] - wall.x), "toes to wall").toBeLessThan(9);
+        for (const [x] of jointsOf(b)) expect(x).toBeGreaterThan(wall.x);
+      }
+    });
+  }
+  it("brings the head down to the mat or floor", () => {
+    for (const id of ["HSU3", "HSU4", "HSU5", "HSU6"]) {
+      const [top, bottom] = FORM[id].frames.map((f) => resolve(f.p).body.shoulder);
+      expect(bottom[1] - top[1], id).toBeGreaterThan(8);
+    }
+  });
+});
+
 describe("depth and turning", () => {
   const straddle: Pose = { anchor: "hip", at: [0, -100], torso: 0, arm: [180, 180], leg: [180, 180], spread: { leg: 90 } };
   it("swings a spread limb out sideways, near leg toward the viewer", () => {

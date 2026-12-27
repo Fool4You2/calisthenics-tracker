@@ -16,6 +16,7 @@ interface StepDef {
   straightArm?: boolean;
   requires?: string[];
   extra?: string[];
+  easier?: string;
   cues?: string[];
   regression?: string;
   needs?: Equipment[];
@@ -57,6 +58,7 @@ function skill(def: SkillDef, stepDefs: StepDef[]): Skill {
     if (d.minAddedPctBW !== undefined) step.minAddedPctBW = d.minAddedPctBW;
     if (d.optional) step.optional = true;
     if (d.straightArm !== undefined) step.straightArm = d.straightArm;
+    if (d.easier) step.easier = d.easier;
     if (d.regression) step.regression = d.regression;
     if (d.needs) step.needs = d.needs;
     if (d.implied) step.implied = true;
@@ -109,7 +111,7 @@ export const SKILLS: Skill[] = [
       { id: "HSU0", name: "Pike push-ups, feet on the floor", criterion: "3 sets of 6", metric: "reps", sets: 3, target: 6, extra: ["PU5"], implied: true, cues: ["Make an upside-down V with your hips high.", "Bend your elbows and lower the top of your head toward the floor.", "Push back up without letting your hips drop."], regression: "Put your hands on a sturdy chair or bench.", src: "FB" },
       { id: "HSU1", name: "Pike push-ups, feet on a box", criterion: "3 sets of 6", metric: "reps", sets: 3, target: 6, cues: ["Put your feet on a sturdy box or chair and your hands on the floor.", "Keep your hips high, right above your shoulders.", "Lower your head slowly between your hands."], regression: "Put your feet back on the floor.", src: "FB" },
       { id: "HSU2", name: "Wall handstand hold", criterion: "30 seconds, arms and body straight", metric: "hold_s", target: 30, extra: ["HS2b"], cues: ["The same straight body as the chest-to-wall handstand.", "To come down, walk your hands away from the wall and your feet down it. Do it while you still have some strength left."], needs: ["W"], src: "FB" },
-      { id: "HSU3", name: "Lowering slowly at the wall", criterion: "5 goes, each taking 3-5 seconds to lower", metric: "reps", target: 5, cues: ["Lower onto a mat, then walk your feet down the wall to start again."], needs: ["W"], src: "FB" },
+      { id: "HSU3", name: "Lowering slowly at the wall", criterion: "5 goes, each taking 3-5 seconds to lower", metric: "reps", target: 5, extra: ["HSU1", "HS2b"], cues: ["Lower onto a mat, then walk your feet down the wall to start again."], needs: ["W"], src: "FB" },
       { id: "HSU4", name: "Part-way wall handstand push-ups", criterion: "3 in a row, lowering onto a single mat", metric: "reps", target: 3, cues: ["Start from a stack of mats, and take one away at a time."], needs: ["W"], src: "FB" },
       { id: "HSU4b", name: "First full wall handstand push-up", criterion: "1 push-up, head lightly touching the floor", metric: "reps", target: 1, needs: ["W"], implied: true, cues: ["Take away the last mat, or leave a thin cushion under your head.", "Touch the floor lightly. Never rest your weight on your head."], regression: "Put one thin mat or book back under your head.", src: "FB" },
       { id: "HSU5", name: "Wall handstand push-ups, all the way down", criterion: "3 sets of 3-5, head lightly touching the floor", metric: "reps", sets: 3, target: 3, needs: ["W"], cues: ["Keep your elbows pointing back, not out to the sides.", "Lower slowly, touch lightly and push straight back up."], src: "D" },
@@ -176,8 +178,8 @@ export const SKILLS: Skill[] = [
     [
       { id: "BL0", name: "Hanging upside down, knees tucked", criterion: "2 holds of 10 seconds", metric: "hold_s", sets: 2, target: 10, extra: ["PB4"], implied: true, cues: ["From a hang, pull your knees up and roll back until you're upside down.", "Keep your arms straight and grip hard.", "Come down slowly the same way. Use a bar low enough to reach the floor."], regression: "Use a low bar and push off the floor with your feet.", src: "FV" },
       { id: "BL0b", name: "Turning over slowly", criterion: "5 slow turns, through your arms and back", metric: "reps", target: 5, implied: true, cues: ["From upside down, let your feet carry on over until your arms are behind you.", "Stop at a strong stretch, never at pain, then come back the same way.", "Coaches call this skin the cat."], regression: "Turn only part of the way, with your feet near the floor.", src: "FV, BKM" },
-      { id: "BL1", name: "Hanging with your arms behind you", criterion: "30 seconds with no pain", metric: "check", target: 1, cues: ["Turn over slowly and let your feet point at the floor behind you.", "Stop at a strong stretch, never at pain.", "How far you can go grows over weeks."], src: "FV, BKM" },
-      { id: "BL2", name: "Tuck back lever", criterion: "3 holds of 5-10 seconds (another coach says 30 seconds)", metric: "hold_s", sets: 3, target: 5, altTarget: 30, cues: ["Lower into it from hanging upside down, with straight arms."], src: "FV" },
+      { id: "BL1", name: "Hanging with your arms behind you", criterion: "30 seconds with no pain", metric: "check", target: 1, easier: "BL0", cues: ["Turn over slowly and let your feet point at the floor behind you.", "Stop at a strong stretch, never at pain.", "How far you can go grows over weeks."], src: "FV, BKM" },
+      { id: "BL2", name: "Tuck back lever", criterion: "3 holds of 5-10 seconds (another coach says 30 seconds)", metric: "hold_s", sets: 3, target: 5, altTarget: 30, easier: "BL0", cues: ["Lower into it from hanging upside down, with straight arms."], src: "FV" },
       { id: "BL3", name: "Flat-back tuck back lever", criterion: "10 seconds, flat back", metric: "hold_s", target: 10, cues: ["Move your knees away from your chest a little at a time.", "Keep your back flat, not rounded."], src: "FV" },
       { id: "BL4", name: "One-leg back lever", criterion: "5-10 seconds each side", metric: "hold_s_each_side", target: 5, optional: true, cues: ["An extra step you can skip."], src: "AN, SK" },
       { id: "BL5", name: "Wide-leg back lever", criterion: "5 seconds", metric: "hold_s", target: 5, cues: ["The wider your legs, the easier it is.", "Squeeze your bottom so your hips don't bend."], src: "FV" },
@@ -190,11 +192,11 @@ export const SKILLS: Skill[] = [
       notes: "What usually holds people back is pulling high enough (chest or lower to the bar) and getting over the top. 15 pull-ups and 15 dips is a rough guide, not a rule. A loose guess: 2-6 months once you can do 5-8 pull-ups.",
     },
     [
-      { id: "MU1", name: "10 dips in one go", criterion: "10-15 dips with good form. You need about 10 pull-ups too", metric: "check", target: 1, extra: ["PB7", "DP5"], needs: ["D", "P", "B", "R"], cues: ["Lower until your upper arms are level with the floor.", "A rough guide, not something you must hit."], src: "CF, BX" },
-      { id: "MU2", name: "Chest-to-bar pull-ups", criterion: "5 with good form", metric: "reps", target: 5, cues: ["Pull high and lean back a little.", "Use a band if you need to (mark it as having help)."], src: "BKM, BX" },
+      { id: "MU1", name: "10 dips in one go", criterion: "10-15 dips with good form. You need about 10 pull-ups too", metric: "check", target: 1, extra: ["PB7", "DP5"], easier: "DP5", needs: ["D", "P", "B", "R"], cues: ["Lower until your upper arms are level with the floor.", "A rough guide, not something you must hit."], src: "CF, BX" },
+      { id: "MU2", name: "Chest-to-bar pull-ups", criterion: "5 with good form", metric: "reps", target: 5, easier: "PB7", cues: ["Pull high and lean back a little.", "Use a band if you need to (mark it as having help)."], src: "BKM, BX" },
       { id: "MU3", name: "Weighted pull-up", criterion: "1-2 pull-ups with extra weight of 20-30% of your body weight", metric: "reps", target: 1, minAddedPctBW: 20, cues: ["Builds pulling power.", "Type the extra kg when you log the set."], src: "BX" },
-      { id: "MU4", name: "Dips on a single bar", criterion: "3-5 in a row", metric: "reps", target: 3, cues: ["Dips on two parallel bars aren't enough for a muscle-up on a bar."], src: "BX" },
-      { id: "MU5", name: "Fast, high pull-ups", criterion: "3 sets of 6, chest or lower chest to the bar", metric: "reps", sets: 3, target: 6, cues: ["Aim for height, not lots of them."], src: "SK, BX" },
+      { id: "MU4", name: "Dips on a single bar", criterion: "3-5 in a row", metric: "reps", target: 3, easier: "DP5", cues: ["Dips on two parallel bars aren't enough for a muscle-up on a bar."], src: "BX" },
+      { id: "MU5", name: "Fast, high pull-ups", criterion: "3 sets of 6, chest or lower chest to the bar", metric: "reps", sets: 3, target: 6, easier: "MU2", cues: ["Aim for height, not lots of them."], src: "SK, BX" },
       { id: "MU6", name: "Getting-over-the-bar drills", criterion: "Curved pulls on a low bar, slow lowering from on top, and jumping muscle-ups", metric: "check", target: 1, cues: ["Practise the move over the top of the bar on its own."], src: "SK, BX" },
       { id: "MU7", name: "First bar muscle-up", criterion: "1 muscle-up", metric: "reps", target: 1, cues: ["Pull as high and as fast as you can, a little back from the bar.", "As your chest passes the bar, throw your elbows over the top.", "Push up until your arms are straight."], src: "-" },
       { id: "MU8", name: "Ring muscle-up", criterion: "5 pull-ups to your chest on rings with your wrists over the rings (false grip); 5 ring dips with a pause", metric: "check", target: 1, optional: true, cues: ["You need rings, and to learn the false grip."], src: "BKM" },
@@ -278,7 +280,7 @@ export const SKILLS: Skill[] = [
       notes: "Balance and bendy ankles matter as much as strength. If one leg is weaker, working up from the bottom of the squat helps.",
     },
     [
-      { id: "PS1", name: "Deep squats, heels down", criterion: "10 squats all the way down with your heels on the floor", metric: "check", target: 1, extra: ["SQ4"], cues: ["Check how far your ankles bend."], src: "SK, D" },
+      { id: "PS1", name: "Deep squats, heels down", criterion: "10 squats all the way down with your heels on the floor", metric: "check", target: 1, extra: ["SQ4"], easier: "SQ2", cues: ["Check how far your ankles bend."], src: "SK, D" },
       { id: "PS2", name: "Pistol squat onto a box", criterion: "3 sets of 5 each leg, lowering slowly", metric: "reps_each_side", sets: 3, target: 5, cues: ["Sit back onto a box with your other leg held out in front."], src: "TH" },
       { id: "PS3", name: "Pistol squat holding on", criterion: "3 sets of 5 each leg, holding a support with one hand only", metric: "reps_each_side", sets: 3, target: 5, cues: ["Use as little help as you can."], src: "TH, D" },
       { id: "PS4", name: "Slow-lowering pistol squat", criterion: "3 sets of 3-5 each leg", metric: "reps_each_side", sets: 3, target: 3, cues: ["Lower down on one leg, stand up on both."], src: "RF" },

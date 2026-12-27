@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { SCHEDULE_LABELS } from "../../data/templates";
+import { STARTING_EASIER } from "../../data/coach";
 import { STEP_PLAIN } from "../../data/plain";
 import { addDays, dayKeyOf, toDay, weekStart } from "../../engine/dates";
 import { goalView } from "../../engine/goal";
@@ -8,7 +9,7 @@ import { isPassed, nextUp, skillCompletion } from "../../engine/progress";
 import { deloadTarget } from "../../engine/warnings";
 import { OTHER, workoutsOn } from "../../engine/dayChoice";
 import { listText, MUSCLE_NAMES } from "../../engine/readPlan";
-import { AUTO, changeText, easedText, restingText, SLOT_WORDS, whyText } from "../../engine/session";
+import { AUTO, changeText, easedText, habitWaits, leftOutText, restingText, SLOT_WORDS, whyText } from "../../engine/session";
 import { buildMySessions, logBodyweight, saveSettings, setDayIntensity, toggleHabit } from "../actions";
 import { EQUIPMENT_LABELS } from "../../data/skills";
 import { GoalProgress } from "../components/GoalProgress";
@@ -74,10 +75,11 @@ export function TodayScreen() {
               key={`reg-${r.stepId}`}
               w={{
                 id: r.stepId, rule: "E8", level: "warn",
-                title: `${stepLabel(data, r.stepId)}: 3 sessions without a good-form set`,
+                title: `${stepLabel(data, r.stepId)} is too hard for now`,
                 message: [
                   r.previousStepId && `Go back to ${stepLabel(data, r.previousStepId)} for a while.`,
-                  r.regression && `Or try an easier version: ${r.regression}`,
+                  !r.previousStepId && "The app asks for less of it until it works.",
+                  (r.regression ?? STARTING_EASIER[r.stepId]) && `${r.previousStepId ? "Or try" : "Try"} an easier version: ${r.regression ?? STARTING_EASIER[r.stepId]}`,
                 ].filter(Boolean).join(" "),
               }}
             />
@@ -132,6 +134,7 @@ export function TodayScreen() {
             const step = nextUp(skill, progress);
             const p = step && progress[step.id];
             const dose = data.dose.find((d) => d.skillId === skill.id);
+            const waits = !!step && (data.pain.barred(step) || data.pain.hurt(step).length > 0);
             return (
               <li key={skill.id} className="flex items-center gap-3 p-4">
                 <a href={href(step ? `/skill/${skill.id}/${step.id}` : `/skill/${skill.id}`)} className="min-w-0 flex-1">
@@ -160,9 +163,10 @@ export function TodayScreen() {
                   ) : (
                     <span className="block text-sm text-mute">Build up other skills first</span>
                   )}
-                  {dose?.tooSoon && <span className="mt-1 block text-xs text-amber">{dose.hints[dose.hints.length - 1]}</span>}
+                  {waits && <span className="mt-1 block text-xs text-coral">Waiting until the pain has been gone for two weeks</span>}
+                  {dose?.tooSoon && !waits && <span className="mt-1 block text-xs text-amber">{dose.hints[dose.hints.length - 1]}</span>}
                 </a>
-                {step && <LinkButton to={`/log?step=${step.id}`} className="shrink-0">Do it</LinkButton>}
+                {step && !waits && <LinkButton to={`/log?step=${step.id}`} className="shrink-0">Do it</LinkButton>}
               </li>
             );
           })}
@@ -197,6 +201,7 @@ function BuiltForYou({ goal, first }: { goal?: string; first: boolean }) {
         {session.lightDay && <p className="mt-2 text-sm text-steel">You trained yesterday, so the muscles that worked hard rest today.</p>}
         {session.spared.length > 0 && <p className="mt-2 text-sm text-steel">Your own workout yesterday trained your {listText(session.spared.map((s) => SLOT_WORDS[s]))}, so they rest today.</p>}
         {session.resting.length > 0 && <p className="mt-2 text-sm text-coral">{restingText(session.resting)}</p>}
+        {session.leftOut.length > 0 && <p className="mt-2 text-sm text-coral">{leftOutText(session.leftOut)}</p>}
         <ol className="my-3 divide-y divide-line">
           {session.items.map((i) => (
             <li key={i.step.id}>
@@ -276,7 +281,8 @@ function ComingUp({ goal }: { goal?: string }) {
 
 /** Small extra habits. Only the handstand one shows by itself, and only for people training handstands. */
 function Habits() {
-  const { habits, habitLogs, skills, today, progress } = useApp();
+  const { habits: all, habitLogs, skills, today, progress, pain } = useApp();
+  const habits = all.filter((h) => !habitWaits(h.id, pain, skills));
   const doneToday = new Set(habitLogs.filter((l) => l.day === today).map((l) => l.habitId));
   const wk = weekStart(today);
   const weekCount = (id: string) => habitLogs.filter((l) => l.habitId === id && l.day >= wk).length;

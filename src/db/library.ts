@@ -28,7 +28,7 @@ export function mergeSkill(saved: Skill, def: Skill): Skill | undefined {
       return structuredClone(d);
     }
     mine.delete(d.id);
-    for (const k of ["order", "requires", "needs", "implied"] as const) changed = put(s, k, d[k] as never) || changed;
+    for (const k of ["order", "requires", "easier", "needs", "implied"] as const) changed = put(s, k, d[k] as never) || changed;
     // A step that used to be skippable and now sits on the main path.
     if (d.implied && !d.optional && s.optional) changed = put(s, "optional", undefined) || changed;
     return s;

@@ -314,6 +314,11 @@ describe("E7 pain", () => {
     const w = painWarnings([pained("2026-12-08", 2), pained("2026-12-11", 2), pained("2026-12-14", 2)], "2026-12-15");
     expect(w[0].level).toBe("stop");
   });
+  it("keeps saying stop for as long as the workouts rest the joint", () => {
+    const e = [pained("2026-12-01", 2), pained("2026-12-10", 2), pained("2026-12-13", 2)];
+    expect(painWarnings(e, "2026-12-26").map((w) => w.level)).toEqual(["stop"]);
+    expect(painWarnings(e, "2026-12-27")).toEqual([]);
+  });
 });
 
 describe("moving up and pain", () => {
@@ -360,6 +365,13 @@ describe("going upside down", () => {
   };
   it("teaches getting down safely before wall handstands for push-ups", () => {
     for (const id of ["HSU2", "HSU3", "HSU4", "HSU5"]) expect(before(id), id).toContain("HS2b");
+    // Asked for by the step itself, so an old tick on the hold before it can't let anyone through.
+    expect(step("HSU3").requires).toEqual(expect.arrayContaining(["HS2b", "HSU1"]));
+  });
+  it("only takes getting down safely as done from harder handstands, not from holding one at the wall", () => {
+    const after = (id: string) => computeProgress(SKILLS, [], [{ stepId: id, status: "achieved" }], ctx).HS2b.status;
+    expect(after("HSU2")).not.toBe("achieved");
+    expect(after("HS3")).toBe("achieved");
   });
   it("says how to come down on the first step that goes up", () => {
     for (const id of ["HS2", "HSU2"]) expect(step(id).cues.join(" "), id).toMatch(/to come down, walk/i);

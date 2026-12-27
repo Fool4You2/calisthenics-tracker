@@ -5,6 +5,8 @@
 // muscle-up guides). Where coaches disagree on numbers, this says "about" or "usually" rather
 // than pretending there is one right answer. Guidance only, not medical advice.
 
+import type { Joint } from "../engine/types";
+
 /** The faults coaches see most, for a whole skill. Keyed by skill id. */
 export const SKILL_MISTAKES: Record<string, string[]> = {
   HS: [
@@ -161,7 +163,7 @@ export const STEP_MISTAKES: Record<string, string[]> = {
     "Using the support to pull yourself up. Use as little help as you can.",
   ],
   HSU3: [
-    "Lowering too fast. Take 3-5 seconds to go down, then step off the wall straight away.",
+    "Lowering too fast. Take 3-5 seconds to go down, then walk your feet down the wall straight away.",
   ],
 };
 
@@ -217,11 +219,25 @@ const LEG_WARMUP: WarmupPart = {
   ],
 };
 
-/** A warm-up for one session: only the parts it needs, and nothing that needs a bar if there isn't one. */
-export function warmUpFor(o: { hands: boolean; legs: boolean; bar: boolean }): WarmupPart[] {
-  const bar = /hang from a bar/i;
-  const parts = [...(o.hands ? [WARMUP[0]] : []), WARMUP[1], ...(o.legs ? [LEG_WARMUP] : [])];
-  return parts.map((p) => ({ ...p, title: p.title.replace(/ \(.*\)$/, ""), moves: p.moves.filter((m) => o.bar || !bar.test(`${m.name} ${m.how}`)) }));
+const EASY_WARMUP: WarmupPart = {
+  title: "Get warm",
+  why: "Gets your blood moving without loading anything sore.",
+  moves: [{ name: "March on the spot", how: "An easy pace, for 2 to 3 minutes." }],
+};
+
+/** A warm-up for one session: only the parts it needs, nothing that needs a bar if there isn't one, and nothing that loads a sore joint. */
+export function warmUpFor(o: { hands: boolean; legs: boolean; bar: boolean; sore?: Joint[] }): WarmupPart[] {
+  const sore = new Set(o.sore);
+  const arms = sore.has("wrist") || sore.has("elbow") || sore.has("shoulder");
+  const off = [
+    ...(!o.bar || sore.has("elbow") || sore.has("shoulder") ? [/hang from a bar/i] : []),
+    ...(arms ? [/plank/i] : []),
+    ...(sore.has("shoulder") ? [/arm circles/i] : []),
+  ];
+  const parts = [...(o.hands && !arms ? [WARMUP[0]] : []), WARMUP[1], ...(o.legs ? [LEG_WARMUP] : [])]
+    .map((p) => ({ ...p, title: p.title.replace(/ \(.*\)$/, ""), moves: p.moves.filter((m) => !off.some((r) => r.test(`${m.name} ${m.how}`))) }))
+    .filter((p) => p.moves.length);
+  return parts.length ? parts : [EASY_WARMUP];
 }
 
 /** Gentle stretches for the end of a session. */
@@ -235,6 +251,12 @@ export const STRETCHES: WarmupPart = {
     { name: "Back of your legs", how: "Sit with your legs out straight and reach toward your toes. 30 seconds." },
   ],
 };
+
+/** The stretches, without the ones that pull on a sore joint. */
+export function stretchesFor(sore: Joint[] = []): WarmupPart {
+  const off = [...(sore.includes("wrist") || sore.includes("elbow") ? ["Wrists"] : []), ...(sore.includes("elbow") || sore.includes("shoulder") ? ["Chest"] : [])];
+  return { ...STRETCHES, moves: STRETCHES.moves.filter((m) => !off.includes(m.name)) };
+}
 
 export interface CoachNote {
   title: string;

@@ -1,9 +1,10 @@
 // Builds a session for one person: from their goal, level, equipment, log, pain and chosen level of effort.
 import type { Around } from "./dayChoice";
 import { addDays, daysBetween, toDay } from "./dates";
-import { didHurt, entryMeetsTarget, isPassed, nextUp, previousStep } from "./progress";
+import { hurtLately, JOINTS, PAIN_WINDOW_DAYS, restOf } from "./pain";
+import { easierStep, isPassed, nextUp } from "./progress";
 import type { DayKey, Dose, EndGoal, Entry, Equipment, Intensity, Joint, Settings, Skill, Step, StepProgress } from "./types";
-import { PAIN_WINDOW_DAYS, regressionSuggestions } from "./warnings";
+import { doneInFull, regressionSuggestions } from "./warnings";
 import { isEachSide, isHold } from "./progress";
 import { workload, type Workload } from "./workload";
 
@@ -34,6 +35,8 @@ const PAIN_LOADS: Record<Exclude<Joint, "other">, { slots: Slot[]; also: string[
   elbow: { slots: ["balance", "push", "pull"], also: ["CP", "HFL", "CO1", "CO2"] },
   shoulder: { slots: ["balance", "push", "pull"], also: ["CP", "HFL", "CO1", "CO2"] },
 };
+/** Head down, body weight above it: what a sore neck, a sore back or dizziness in one of these says about the others. */
+const isUpsideDown = (s: Step) => ["HS", "PR", "OA", "HSU"].includes(s.skillId) || s.id === "AB3";
 
 export interface SessionInput {
   skills: Skill[];
@@ -67,6 +70,8 @@ export interface Session {
   lightDay: boolean;
   /** Joints with sharp or lasting pain that this session keeps the load off. */
   resting: Joint[];
+  /** Moves that hurt and have nothing easier to go back to, so they wait until two weeks after that. */
+  leftOut: Step[];
   /** Muscle groups left out because another workout trained them yesterday. */
   spared: Slot[];
 }
@@ -118,13 +123,50 @@ export function skillsOnTheWay(goal: EndGoal | undefined, skills: Skill[], progr
   return [...found];
 }
 
-/** Joints with sharp pain, or pain on three or more days, in the last two weeks. */
-function restingJoints(entries: Entry[], today: string): Joint[] {
-  const recent = entries.filter((e) => e.pain?.length && daysBetween(toDay(e.date), today) < PAIN_WINDOW_DAYS);
-  return (["wrist", "elbow", "shoulder", "other"] as Joint[]).filter((j) => {
-    const hits = recent.flatMap((e) => (e.pain ?? []).filter((p) => p.joint === j && p.level >= 2).map((p) => ({ day: toDay(e.date), level: p.level })));
-    return hits.some((h) => h.level === 3) || new Set(hits.map((h) => h.day)).size >= 3;
-  });
+export interface PainRules {
+  /** Joints with sharp or lasting pain that nothing should load for now. */
+  resting: Joint[];
+  /** Loads a resting joint, or is the kind of move that hurt badly: not today, in any form. */
+  barred: (step: Step) => boolean;
+  /** The moves that hurt lately among this one and everything it builds on. Any of them means: something easier. */
+  hurt: (step: Step) => Step[];
+}
+
+/** What the pain in the log rules out today. */
+export function painRules(skills: Skill[], entries: Entry[], today: string): PainRules {
+  const stepById = new Map(skills.flatMap((s) => s.steps).map((s) => [s.id, s]));
+  const lately = hurtLately(entries, today);
+
+  const rests = JOINTS.map((j) => restOf(j, entries, today)).filter((r) => !!r);
+  // "Other" could be a knee or a back, so leave out every move of the kinds that hurt.
+  const elsewhere = (rests.find((r) => r.joint === "other")?.stepIds ?? []).map((id) => stepById.get(id)).filter((s) => !!s);
+  const resting = rests.map((r) => r.joint).filter((j) => j !== "other" || elsewhere.length);
+  const loads = resting.map((j) => (j === "other" ? { slots: elsewhere.map((s) => slotOf(s.skillId)), also: [] } : PAIN_LOADS[j]));
+
+  const sharp = new Set(entries
+    .filter((e) => { const age = daysBetween(toDay(e.date), today); return age >= 0 && age < PAIN_WINDOW_DAYS && e.pain?.some((p) => p.level === 3); })
+    .map((e) => stepById.get(e.stepId)?.skillId));
+  /** Skills with an upside-down move that hurt somewhere other than the arms. */
+  const headDown = new Set([
+    ...elsewhere,
+    ...[...lately].filter(([, e]) => e.pain?.some((p) => p.joint === "other" && p.level >= 2)).map(([id]) => stepById.get(id)),
+  ].filter((s) => s && isUpsideDown(s)).map((s) => s!.skillId));
+
+  const barred = (s: Step) => sharp.has(s.skillId)
+    || loads.some((l) => l.slots.includes(slotOf(s.skillId)) || l.also.includes(s.skillId) || l.also.includes(s.id))
+    || (isUpsideDown(s) && headDown.size > 0 && (headDown.size > 1 || !headDown.has(s.skillId) || elsewhere.some(isUpsideDown)));
+
+  const hurt = (step: Step) => {
+    const seen = new Set<string>();
+    const visit = (id: string) => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      stepById.get(id)?.requires.forEach(visit);
+    };
+    visit(step.id);
+    return [...seen].filter((id) => lately.has(id)).map((id) => stepById.get(id)!);
+  };
+  return { resting, barred, hurt };
 }
 
 const seconds = (step: Step, d: Dose, rest: number) =>
@@ -137,19 +179,14 @@ export function buildSession(input: SessionInput): Session {
   const stepById = new Map(skills.flatMap((s) => s.steps).map((s) => [s.id, s]));
   const doable = (s: Step) => canDo(s, skillById.get(s.skillId)!, eq);
 
-  const recent = entries.filter((e) => daysBetween(toDay(e.date), today) < PAIN_WINDOW_DAYS);
-  // "Other" could be a knee or a back, so leave out every move of the kinds that hurt.
-  const hurtElsewhere = recent.filter((e) => stepById.has(e.stepId) && e.pain?.some((p) => p.joint === "other" && p.level >= 2)).map((e) => slotOf(stepById.get(e.stepId)!.skillId));
-  const resting = restingJoints(entries, today).filter((j) => j !== "other" || hurtElsewhere.length);
-  const loads = resting.map((j) => (j === "other" ? { slots: hurtElsewhere, also: [] } : PAIN_LOADS[j]));
-  const barred = (s: Step) => loads.some((l) => l.slots.includes(slotOf(s.skillId)) || l.also.includes(s.skillId) || l.also.includes(s.id));
-  const sharp = new Set(recent.filter((e) => e.pain?.some((p) => p.level === 3)).map((e) => stepById.get(e.stepId)?.skillId));
+  const { resting, barred, hurt } = painRules(skills, entries, today);
   const struggling = new Set(regressionSuggestions(skills, entries, input.bodyweightKg).map((r) => r.stepId));
 
   const yesterday = new Set(
     entries.filter((e) => toDay(e.date) === addDays(today, -1)).map((e) => stepById.get(e.stepId)?.skillId).filter((id): id is string => !!id).map(slotOf),
   );
   const lightDay = STRENGTH.some((s) => yesterday.has(s));
+  const restsToday = (slot: Slot) => lightDay && yesterday.has(slot) && STRENGTH.includes(slot);
 
   /** The easier step the person swapped to last time, until they finish it in full or go back to the harder one themselves. */
   const swappedTo = (step: Step): Step | undefined => {
@@ -157,17 +194,17 @@ export function buildSession(input: SessionInput): Session {
     const at = log.map((e) => e.swappedFrom).lastIndexOf(step.id);
     const easier = at >= 0 ? stepById.get(log[at].stepId) : undefined;
     if (!easier || !doable(easier)) return;
-    const over = log.slice(at).some((e) => e.stepId === step.id
-      || (e.stepId === easier.id && e.feel !== "hard" && entryMeetsTarget(easier, e, { achieveAfterCleanSessions: 1, bodyweightKg: input.bodyweightKg })));
+    const since = log.slice(at);
+    const over = since.some((e) => e.stepId === step.id) || doneInFull(easier, since, input.bodyweightKg);
     return over ? undefined : easier;
   };
 
   let picks: { step: Step; why: Why; slot: Slot; waitingFor?: Step }[] = [];
+  const leftOut = new Set<Step>();
   const add = (found: Step, why: Why) => {
     let step = found;
     const skill = skillById.get(step.skillId)!;
-    const slot = slotOf(skill.id);
-    if (sharp.has(skill.id) || barred(step) || (lightDay && yesterday.has(slot) && STRENGTH.includes(slot))) return;
+    if (barred(step) || restsToday(slotOf(skill.id))) return;
     if (!doable(step)) {
       // Can't go further without the equipment: keep the hardest step they can do ticking over.
       const keep = skill.steps.filter((s) => isPassed(progress[s.id]) && !progress[s.id].skipped && s.metric !== "check" && doable(s)).at(-1);
@@ -175,18 +212,24 @@ export function buildSession(input: SessionInput): Session {
       step = keep;
       why = "noEquipment";
     } else {
-      const latest = entries.filter((e) => e.stepId === step.id).sort((a, b) => b.date.localeCompare(a.date))[0];
-      const hurt = latest && daysBetween(toDay(latest.date), today) < PAIN_WINDOW_DAYS && didHurt(latest);
-      const easier = previousStep(skill, step);
-      if ((hurt || struggling.has(step.id)) && easier && doable(easier)) {
-        step = easier;
-        why = "stepBack";
-      } else {
-        const swap = swappedTo(step);
-        if (swap) [step, why] = [swap, "swap"];
-      }
+      const swap = swappedTo(step);
+      if (swap) [step, why] = [swap, "swap"];
     }
-    if (!barred(step) && !picks.some((p) => p.step.id === step.id)) picks.push({ step, why, slot, ...(why === "noEquipment" && { waitingFor: found }) });
+    // Go down until nothing hurts and it's within reach. Something too hard with nothing easier below it stays, with less of it;
+    // something that hurts doesn't.
+    let fits: Step | undefined;
+    for (let at: Step | undefined = step; at; at = easierStep(skills, at)) {
+      if (!doable(at) || barred(at) || hurt(at).length) continue;
+      fits = at;
+      if (!struggling.has(at.id)) break;
+    }
+    if (!fits) {
+      hurt(step).forEach((s) => leftOut.add(s));
+      return;
+    }
+    if (fits !== step) [step, why] = [fits, "stepBack"];
+    const slot = slotOf(step.skillId);
+    if (!restsToday(slot) && !picks.some((p) => p.step.id === step.id)) picks.push({ step, why, slot, ...(why === "noEquipment" && { waitingFor: found }) });
   };
 
   /** What to do next on a skill, or on whatever it's waiting for. */
@@ -276,7 +319,7 @@ export function buildSession(input: SessionInput): Session {
       return { ...p, ...w, sets: w.sets - 1, eased: near };
     });
   const work = items.reduce((sum, i) => sum + seconds(i.step, i, settings.restTimerSec), 0);
-  return { items, minutes: items.length ? Math.round((work / 60 + 10) / 5) * 5 : 0, lightDay, resting, spared: [...new Set(spared.filter((p) => around?.yesterday.includes(p.slot) && !chosen.includes(p)).map((p) => p.slot))] };
+  return { items, minutes: items.length ? Math.round((work / 60 + 10) / 5) * 5 : 0, lightDay, resting, leftOut: [...leftOut], spared: [...new Set(spared.filter((p) => around?.yesterday.includes(p.slot) && !chosen.includes(p)).map((p) => p.slot))] };
 }
 
 /** What's being left out because of pain, and until when. */
@@ -288,6 +331,19 @@ export function restingText(resting: Joint[]): string | undefined {
   ].filter(Boolean);
   return parts.length ? parts.join(" ") : undefined;
 }
+
+/** What each small extra loads, by a move that loads the same. */
+const HABIT_LIKE: Record<string, string> = { PREP1: "HS0", PREP2: "HS3", PREP3: "BL1" };
+
+/** Whether a small extra should wait, because of what hurt. Loosening up the wrists is fine until they need real rest. */
+export function habitWaits(habitId: string, rules: PainRules, skills: Skill[]): boolean {
+  const like = skills.flatMap((s) => s.steps).find((s) => s.id === HABIT_LIKE[habitId]);
+  return !!like && (rules.barred(like) || (habitId !== "PREP1" && rules.hurt(like).length > 0));
+}
+
+/** Moves with nothing easier to go back to, and when they return. */
+export const leftOutText = (leftOut: Step[]): string | undefined =>
+  leftOut.length ? `Left out until two weeks after it hurt: ${leftOut.map((s) => s.name).join(", ")}.` : undefined;
 
 /** Steps someone can already do, going by a few numbers they know. */
 export function levelsFrom(n: { pushUps?: number; pullUps?: number; dips?: number; squats?: number; plankS?: number; wallHandstandS?: number; leanS?: number }): string[] {

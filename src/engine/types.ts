@@ -48,6 +48,8 @@ export interface Step {
   /** Step-level override of the skill's straightArm flag. */
   straightArm?: boolean;
   requires: string[];
+  /** The step to go back to when this one hurts or doesn't work, when that isn't simply the one before it. */
+  easier?: string;
   cues: string[];
   regression?: string;
   /** Can't be done without at least one of these. Unset: nothing special is needed. */

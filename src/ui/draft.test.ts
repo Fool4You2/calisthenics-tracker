@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { entriesFrom, hurts, swapItem, type Draft, type DraftItem } from "./draft";
+import { COULD_NOT, entriesFrom, gaveUp, hurts, soreNow, swapItem, type Draft, type DraftItem } from "./draft";
 
 const item = (key: string, extra: Partial<DraftItem> = {}): DraftItem => ({ key, stepId: key, label: key, sets: [], pain: [], done: false, ...extra });
 const draft = (...items: DraftItem[]): Draft => ({ id: "w1", startedAt: "2026-12-26T09:00:00Z", deload: false, items });
@@ -30,4 +30,18 @@ describe("swapping for an easier exercise", () => {
     const after = swapItem([item("PU3", { pain: [sharp] })], "PU3", item("new", { stepId: "PU2" }));
     expect(after.map((i) => [i.stepId, hurts(i)])).toEqual([["PU3", true], ["PU2", false]]);
   });
+});
+
+describe("an exercise the person couldn't do", () => {
+  it("is saved as a try that didn't work", () => {
+    const i = item("PU4", { sets: [COULD_NOT] });
+    expect(gaveUp(i)).toBe(true);
+    expect(entriesFrom(draft(i), NOW)[0].sets).toEqual([{ value: 0, clean: false }]);
+  });
+  it("doesn't hide a set that did work", () => expect(gaveUp(item("PU4", { sets: [COULD_NOT, set] }))).toBe(false));
+});
+
+it("knows what got sore during this workout, on top of what was resting", () => {
+  const d = draft(item("PU1", { pain: [sharp, { joint: "elbow", level: 1 }] }));
+  expect(soreNow(d, ["shoulder"])).toEqual(["shoulder", "wrist"]);
 });

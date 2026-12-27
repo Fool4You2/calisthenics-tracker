@@ -1,6 +1,7 @@
 // A workout while it's being done, and what of it gets saved at the end.
 import type { WarmupPart } from "../data/coach";
-import type { Dose, Entry, Metric, PainFlag, SetRecord } from "../engine/types";
+import { noneWorked } from "../engine/progress";
+import type { Dose, Entry, Joint, Metric, PainFlag, SetRecord } from "../engine/types";
 
 export interface DraftItem {
   key: string;
@@ -31,6 +32,12 @@ export interface Draft {
 }
 
 export const hurts = (i: DraftItem) => i.pain.some((p) => p.level > 0);
+/** A try where not one second or rep worked. */
+export const COULD_NOT: SetRecord = { value: 0, clean: false };
+export const gaveUp = (i: DraftItem) => noneWorked(i.sets);
+/** Joints to go easy on right now: the ones resting from earlier, and any that hurt during this workout. */
+export const soreNow = (d: Draft, resting: Joint[]): Joint[] =>
+  [...new Set([...resting, ...d.items.flatMap((i) => i.pain.filter((p) => p.level >= 2).map((p) => p.joint))])];
 /** Exercises to save: those with sets, and those stopped before the first one because they hurt. */
 export const toSave = (d: Draft) => d.items.filter((i) => i.stepId && (i.sets.length || hurts(i)));
 

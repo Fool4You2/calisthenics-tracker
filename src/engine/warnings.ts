@@ -1,7 +1,9 @@
 // Rules E5-E8: overload, deload, pain, regression. Pain handling is conservative guidance, not medical advice.
 import { addDays, daysBetween, toDay, weekStart } from "./dates";
-import { didHurt, entryMeetsTarget, isHold, previousStep } from "./progress";
-import type { Entry, Joint, Settings, Skill, Step, StepProgress } from "./types";
+import { JOINTS, PAIN_WINDOW_DAYS, restOf } from "./pain";
+import { didHurt, easierStep, entryMeetsTarget, isHold, noneWorked } from "./progress";
+import { floorOf as leastOf } from "./workload";
+import type { Entry, Settings, Skill, Step, StepProgress } from "./types";
 
 export type WarningLevel = "info" | "warn" | "stop";
 
@@ -162,35 +164,31 @@ export function deloadWarning(info: DeloadInfo): Warning | null {
 
 // ---------- E7 pain ----------
 
-export const PAIN_WINDOW_DAYS = 14;
-
 export function painWarnings(entries: Entry[], today: string): Warning[] {
   const t = toDay(today);
   const recent = entries.filter((e) => {
     const age = daysBetween(toDay(e.date), t);
     return age >= 0 && age < PAIN_WINDOW_DAYS && e.pain?.length;
   });
-  const joints: Joint[] = ["wrist", "elbow", "shoulder", "other"];
   const out: Warning[] = [];
-  for (const joint of joints) {
-    const hits = recent.flatMap((e) =>
-      (e.pain ?? []).filter((p) => p.joint === joint && p.level >= 2).map((p) => ({ e, level: p.level })),
-    );
-    if (!hits.length) continue;
-    const stepIds = [...new Set(hits.map((h) => h.e.stepId))];
-    const days = new Set(hits.map((h) => toDay(h.e.date)));
-    const severe = hits.some((h) => h.level === 3);
-    const persisting = days.size >= 3;
-    if (severe || persisting) {
+  for (const joint of JOINTS) {
+    const rest = restOf(joint, entries, t);
+    if (rest) {
       out.push({
         id: `E7-stop-${joint}`,
         rule: "E7",
         level: "stop",
         title: `Stop the skills that hurt your ${joint}`,
-        message: `${severe ? "Sharp pain" : "Pain on 3 or more days"} in the last ${PAIN_WINDOW_DAYS} days. Stop the skills involved and see a doctor or physiotherapist before you start them again. Never train through sharp pain. This is not medical advice.`,
-        stepIds,
+        message: `You logged ${rest.sharp ? "sharp pain" : "pain on 3 or more days"}, and it hasn't been gone for two weeks yet. Stop the skills involved and see a doctor or physiotherapist before you start them again. Never train through sharp pain. This is not medical advice.`,
+        stepIds: rest.stepIds,
       });
-    } else if (hits.length >= 2) {
+      continue;
+    }
+    const hits = recent.flatMap((e) =>
+      (e.pain ?? []).filter((p) => p.joint === joint && p.level >= 2).map((p) => ({ e, level: p.level })),
+    );
+    if (hits.length >= 2) {
+      const stepIds = [...new Set(hits.map((h) => h.e.stepId))];
       out.push({
         id: `E7-${joint}`,
         rule: "E7",
@@ -217,14 +215,31 @@ export const REGRESSION_AFTER = 3;
 /** Good sessions on the easier step that bring the harder one back, when none of them was the full amount. */
 const GOOD_SESSIONS_BACK = 3;
 
+/** Has a step been done in full? A session that felt too hard needs a second one to back it up. */
+export function doneInFull(step: Step, entries: Entry[], bodyweightKg?: number): boolean {
+  const full = entries.filter((e) => e.stepId === step.id && entryMeetsTarget(step, e, { achieveAfterCleanSessions: 1, bodyweightKg }));
+  return full.length >= 2 || full.some((e) => e.feel !== "hard");
+}
+
+/** Less than half of what was asked, or no good set at all. */
+function fellFarShort(step: Step, e: Entry): boolean {
+  const best = (side?: "L" | "R") => Math.max(0, ...e.sets.filter((s) => s.clean && (!side || s.side === side)).map((s) => s.value));
+  const sides = [...new Set(e.sets.map((s) => s.side))];
+  const did = Math.min(...sides.map((s) => best(s)));
+  return did <= 0 || did < (e.plan?.value ?? leastOf(step)) / 2;
+}
+
 /** Has the easier step gone well enough since `since` to try the harder one again? */
 function readyAgain(easier: Step, entries: Entry[], since: string, bodyweightKg?: number): boolean {
-  const done = entries.filter((e) => e.stepId === easier.id && e.date > since && e.feel !== "hard" && !didHurt(e) && e.sets.length);
-  return done.some((e) => entryMeetsTarget(easier, e, { achieveAfterCleanSessions: 1, bodyweightKg }))
+  const done = entries.filter((e) => e.stepId === easier.id && e.date > since && !didHurt(e) && e.sets.length);
+  return doneInFull(easier, done, bodyweightKg)
     || done.filter((e) => e.sets.every((s) => s.clean)).length >= GOOD_SESSIONS_BACK;
 }
 
-/** E8: the last 3 sessions on a step had no clean set, and the easier step hasn't been done well since. */
+/**
+ * E8: the last 3 sessions on a step got nowhere near what was asked, or the last one got nothing at all, and the easier step
+ * hasn't been done well since.
+ */
 export function regressionSuggestions(skills: Skill[], entries: Entry[], bodyweightKg?: number): RegressionSuggestion[] {
   const out: RegressionSuggestion[] = [];
   for (const skill of skills) {
@@ -233,9 +248,9 @@ export function regressionSuggestions(skills: Skill[], entries: Entry[], bodywei
         .filter((e) => e.stepId === step.id && e.sets.length)
         .sort((a, b) => b.date.localeCompare(a.date))
         .slice(0, REGRESSION_AFTER);
-      if (last.length < REGRESSION_AFTER) continue;
-      if (last.every((e) => e.sets.every((s) => !s.clean))) {
-        const prev = previousStep(skill, step);
+      if (!last.length) continue;
+      if ((step.metric !== "check" && noneWorked(last[0].sets)) || (last.length === REGRESSION_AFTER && last.every((e) => fellFarShort(step, e)))) {
+        const prev = easierStep(skills, step);
         if (prev && readyAgain(prev, entries, last[0].date, bodyweightKg)) continue;
         const s: RegressionSuggestion = { stepId: step.id };
         if (prev) s.previousStepId = prev.id;
