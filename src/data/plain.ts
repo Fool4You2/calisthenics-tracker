@@ -54,7 +54,7 @@ export const STEP_PLAIN: Record<string, { look: string; test?: string }> = {
   HSU4: { look: "Handstand push-ups against the wall, going only part of the way down, onto a stack of mats." },
   HSU4b: { look: "One handstand push-up against the wall, going down until your head lightly touches the floor." },
   HSU5: { look: "Handstand push-ups against the wall, going down until your head lightly touches the floor." },
-  HSU6: { look: "Wall handstand push-ups with your hands on parallettes, so your head goes lower than your hands." },
+  HSU6: { look: "Handstand push-ups with your heels resting on the wall and your hands on parallettes, so your head goes lower than your hands." },
   HSU7: { look: "Lowering slowly from a handstand with no wall into a headstand, or pushing up out of a headstand." },
   HSU8: { look: "A handstand push-up with no wall." },
   // One-arm handstand

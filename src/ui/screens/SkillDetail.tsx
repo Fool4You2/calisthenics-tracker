@@ -4,8 +4,8 @@ import { SKILL_PLAIN, STEP_PLAIN } from "../../data/plain";
 import { EQUIPMENT_LABELS } from "../../data/skills";
 import { evaluateGate } from "../../engine/gates";
 import { currentStep, neighboursOf } from "../../engine/ladder";
-import { levelUpStatus, plainTarget } from "../../engine/plain";
-import { isPassed } from "../../engine/progress";
+import { levelUpStatus, plainTarget, readAmounts } from "../../engine/plain";
+import { inGoes, isEarned, isPassed } from "../../engine/progress";
 import type { Metric, Priority, Skill, Step } from "../../engine/types";
 import { deloadTarget, wouldExceedCap } from "../../engine/warnings";
 import { clearOverride, deleteEntry, setLevel, setOverride, setSkillPriority, updateStep } from "../actions";
@@ -352,14 +352,16 @@ function StepPanel({ skill, step }: { skill: Skill; step: Step }) {
         </div>
       )}
 
+      {(data.pain.barred(step) || data.pain.hurt(step).length > 0) && <p className="mb-2 text-sm text-coral">Best left alone for now: it's hard on something that hurt lately. It comes back once that has been fine for two weeks.</p>}
+      {p.skipped && !p.prereqsMet && <p className="mb-2 text-sm text-mute">You skipped this step. That opens the next one once everything before it is done.</p>}
       <div className="mb-3 flex flex-wrap gap-2">
         <LinkButton to={`/log?step=${step.id}`} variant="primary" className="flex-1">Log now</LinkButton>
-        {!isPassed(p) && <Button onClick={() => setOverride(step.id, { status: "achieved" })}>I can already do this</Button>}
+        {!isEarned(p) && <Button onClick={() => setOverride(step.id, { status: "achieved" })}>I can already do this</Button>}
         {p.status === "achieved" && <Button onClick={() => setOverride(step.id, { status: "maintenance" })}>Just keep it</Button>}
-        {!isPassed(p) && (
-          <Button variant="ghost" onClick={() => setOverride(step.id, { skipped: !p.skipped })}>{p.skipped ? "Unskip" : "Skip this step"}</Button>
-        )}
-        {ov && (ov.status || ov.skipped) && <Button variant="ghost" onClick={() => clearOverride(step.id)}>Undo my change</Button>}
+        {p.skipped ? <Button variant="ghost" onClick={() => setOverride(step.id, { skipped: false })}>Don't skip it after all</Button>
+          // A locked step isn't up for skipping: what comes before it has to be done first.
+          : !isPassed(p) && p.prereqsMet && <Button variant="ghost" onClick={() => setOverride(step.id, { skipped: true })}>Skip this step</Button>}
+        {ov?.status && <Button variant="ghost" onClick={() => clearOverride(step.id)}>Undo my change</Button>}
       </div>
 
       {history.length > 0 && (
@@ -427,22 +429,21 @@ export function StepEditor({ step, onDone }: { step: Step; onDone: () => void })
     regression: step.regression ?? "",
     cues: step.cues.join("\n"),
   });
-  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
-  const num = (s: string) => (s.trim() === "" ? undefined : Number(s));
+  const [problem, setProblem] = useState("");
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => { setF((x) => ({ ...x, [k]: v })); setProblem(""); };
 
   return (
     <form
       className="mt-2"
       onSubmit={async (e) => {
         e.preventDefault();
+        const amounts = readAmounts(f);
+        if ("problem" in amounts) return setProblem(amounts.problem);
         await updateStep(step, {
           name: f.name.trim() || step.name,
           criterion: f.criterion,
           metric: f.metric,
-          sets: Math.max(1, num(f.sets) ?? 1),
-          target: f.metric === "check" ? 1 : Math.max(0, num(f.target) ?? step.target),
-          altTarget: num(f.altTarget),
-          minAddedPctBW: num(f.minAddedPctBW),
+          ...amounts,
           optional: f.optional || undefined,
           regression: f.regression.trim() || undefined,
           cues: f.cues.split("\n").map((c) => c.trim()).filter(Boolean),
@@ -459,7 +460,7 @@ export function StepEditor({ step, onDone }: { step: Step; onDone: () => void })
       </Field>
       {f.metric !== "check" && (
         <div className="grid grid-cols-3 gap-2">
-          <Field label="Sets"><input inputMode="numeric" value={f.sets} onChange={(e) => set("sets", e.target.value)} /></Field>
+          {!(inGoes({ ...step, metric: f.metric })) && <Field label="Sets"><input inputMode="numeric" value={f.sets} onChange={(e) => set("sets", e.target.value)} /></Field>}
           <Field label={isHoldMetric(f.metric) ? "Seconds" : "Reps"}><input inputMode="decimal" value={f.target} onChange={(e) => set("target", e.target.value)} /></Field>
           <Field label="Or one set of"><input inputMode="decimal" value={f.altTarget} onChange={(e) => set("altTarget", e.target.value)} placeholder="None" /></Field>
         </div>
@@ -473,6 +474,7 @@ export function StepEditor({ step, onDone }: { step: Step; onDone: () => void })
         <input type="checkbox" checked={f.optional} onChange={(e) => set("optional", e.target.checked)} />
         You can skip this step (it never holds up later steps)
       </label>
+      {problem && <p role="alert" className="mb-3 text-sm text-coral">{problem}</p>}
       <div className="flex gap-2">
         <Button type="button" onClick={onDone} className="flex-1">Cancel</Button>
         <Button type="submit" variant="primary" className="flex-1">Save</Button>

@@ -7,31 +7,24 @@ import { EQUIPMENT_LABELS } from "../../data/skills";
 import { goalView } from "../../engine/goal";
 import { neighboursOf } from "../../engine/ladder";
 import { doseText, levelUpStatus } from "../../engine/plain";
-import { computeProgress, didHurt, easierStep, isPassed, nextUp } from "../../engine/progress";
-import { AUTO, canDo, changeText, easedText, whyText } from "../../engine/session";
+import { bestValue, computeProgress, didHurt, easierStep, inGoes, isEarned, isPassed, nextUp } from "../../engine/progress";
+import { AUTO, canDo, changeText, easedText, whyText, type PainRules } from "../../engine/session";
 import type { Feel, Joint, Metric, SetRecord, Side, Step } from "../../engine/types";
 import { workload } from "../../engine/workload";
 import { markHabit, saveEntries, setFeel } from "../actions";
-import { COULD_NOT, entriesFrom, gaveUp, hurts, soreNow, swapItem, toSave, type Draft, type DraftItem } from "../draft";
+import {
+  addItem, COULD_NOT, DRAFT_KEY, entriesFrom, gaveUp, hurts, isFinished, loadDraft, painNow, resume, savedAt, setsDone, soreNow, swapItem, switchForm, toSave,
+  type Draft, type DraftItem,
+} from "../draft";
 import { FormViewer, hasForm } from "../components/FormFigure";
 import { HoldTimer, RestBar, unlockAudio, useWakeLock } from "../components/timers";
 import {
-  Button, ConfirmSheet, cx, Field, fmtValue, isHoldMetric, isSideMetric, LinkButton, lowerFirst, Page, Panel, Section, Stepper, Toggle,
+  Button, ConfirmSheet, cx, Field, fmtDate, fmtValue, isHoldMetric, isSideMetric, LinkButton, lowerFirst, Page, Panel, Section, Stepper, Toggle,
 } from "../components/ui";
 import { stepLabel, useApp, type AppData } from "../data";
 import { askToKeep } from "../keepSafe";
 import { navigate } from "../router";
 
-// ---------- draft (kept in localStorage so a reload mid-session loses nothing) ----------
-
-const DRAFT_KEY = "calis.workoutDraft";
-const loadDraft = (): Draft | null => {
-  try {
-    return JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null");
-  } catch {
-    return null;
-  }
-};
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 /** How much of a step to do today, going by the person's level, log and chosen intensity. */
@@ -74,6 +67,9 @@ function partsFor(data: AppData, label: string): WarmupPart[] | undefined {
   return /stretch/i.test(label) ? [stretchesFor(data.pain.resting)] : undefined;
 }
 
+/** Pain rules this move out right now. */
+const ruledOut = (pain: PainRules, step: Step) => pain.barred(step) || pain.hurt(step).length > 0;
+
 interface LevelUp {
   step: Step;
   ladder: Step[];
@@ -93,6 +89,11 @@ interface Summary {
 export function LoggerScreen({ stepId, templateId }: { stepId?: string; templateId?: string }) {
   const data = useApp();
   const [draft, setDraftState] = useState<Draft | null>(loadDraft);
+  /** What someone tapped to get here. An unfinished workout from another day comes up first. */
+  const [asked] = useState({ stepId, templateId });
+  const [old, setOld] = useState(() => resume(draft, new Date(), !!templateId) === "ask");
+  /** An old workout being saved. Today's is put together once that's in the log, so any pain in it counts. */
+  const [savingOld, setSavingOld] = useState<string | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
   const setDraft = (d: Draft | null) => {
     setDraftState(d);
@@ -121,32 +122,86 @@ export function LoggerScreen({ stepId, templateId }: { stepId?: string; template
     setDraft({ id: uid(), startedAt: new Date().toISOString(), templateId: tplId, deload: data.deload.isDeload, items });
   };
 
+  /** Go on with a workout, or start what was asked for. */
+  const begin = (current: Draft | null) => {
+    if (current) {
+      const { stepId: id } = asked;
+      setDraft(id && !current.items.some((i) => i.stepId === id) ? { ...current, items: [itemForStep(data, id, undefined, current.deload), ...current.items] } : current);
+    } else if (asked.templateId) start(asked.templateId);
+    else if (asked.stepId) start(undefined, asked.stepId);
+    else setDraft(null);
+  };
+
   // Deep links: /log?template=x starts that template; /log?step=y adds the step to the session.
   const handled = useRef(false);
   useEffect(() => {
     if (handled.current) return;
     handled.current = true;
-    if (!draft && templateId) start(templateId);
-    else if (!draft && stepId) start(undefined, stepId);
-    else if (draft && stepId && !draft.items.some((i) => i.stepId === stepId)) {
-      setDraft({ ...draft, items: [itemForStep(data, stepId), ...draft.items] });
-    }
+    if (!old) begin(resume(draft, new Date(), !!templateId) === "continue" ? draft : null);
     if (stepId || templateId) history.replaceState(null, "", "#/log");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (!savingOld || !data.entries.some((e) => e.workoutId === savingOld)) return;
+    setSavingOld(null);
+    setOld(false);
+    begin(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savingOld, data.entries]);
+
   if (summary) return <SummaryView summary={summary} onClose={() => setSummary(null)} />;
+  if (draft && old) {
+    return (
+      <OldWorkout
+        draft={draft}
+        onSave={() => { setSavingOld(draft.id); void saveEntries(entriesFrom(draft, savedAt(draft, new Date()))); }}
+        onContinue={() => { setOld(false); begin({ ...draft, startedAt: new Date().toISOString(), deload: data.deload.isDeload }); }}
+        onDelete={() => { setOld(false); begin(null); }}
+      />
+    );
+  }
   if (!draft) return <StartView onStart={start} />;
   return (
     <SessionView
       draft={draft}
       setDraft={setDraft}
-      openStepId={stepId}
+      openStepId={asked.stepId}
       onFinished={(s) => {
         setDraft(null);
         setSummary(s);
       }}
     />
+  );
+}
+
+/** An unfinished workout from another day: save it there, carry on with it today, or let it go. */
+function OldWorkout({ draft, onSave, onContinue, onDelete }: { draft: Draft; onSave: () => void; onContinue: () => void; onDelete: () => void }) {
+  const data = useApp();
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const day = fmtDate(draft.startedAt, { weekday: "long", day: "numeric", month: "long" });
+  return (
+    <Page title="An unfinished workout">
+      <p className="mb-3">You started this on {day} and didn't finish it.</p>
+      <Panel className="mb-4">
+        <ul className="space-y-1.5">
+          {toSave(draft).map((i) => {
+            const metric = i.metric ?? data.stepById.get(i.stepId!)?.metric;
+            return <li key={i.key}><span className="font-600">{i.label}</span> <span className="text-mute">{gaveUp(i) ? "tried" : i.sets.length ? (metric === "check" ? "done" : i.sets.map((s) => fmtValue(metric, s.value)).join(", ")) : "stopped: it hurt"}</span></li>;
+          })}
+        </ul>
+      </Panel>
+      <Button variant="primary" size="lg" className="w-full" disabled={busy} onClick={() => { setBusy(true); onSave(); }}>Save it under that day</Button>
+      <p className="mb-4 mt-1.5 text-sm text-mute">Then you go on to today.</p>
+      <Button className="w-full" disabled={busy} onClick={onContinue}>Carry on with it now</Button>
+      <p className="mb-4 mt-1.5 text-sm text-mute">It then counts as today's workout.</p>
+      <Button variant="ghost" className="w-full" disabled={busy} onClick={() => setConfirm(true)}>Delete it</Button>
+      <ConfirmSheet
+        open={confirm} title="Delete this workout?" body={`Nothing you did on ${day} will be saved.`} confirm="Delete workout" danger
+        onCancel={() => setConfirm(false)} onConfirm={onDelete}
+      />
+    </Page>
   );
 }
 
@@ -185,7 +240,7 @@ function StartView({ onStart }: { onStart: (tpl?: string) => void }) {
 
 function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft; setDraft: (d: Draft | null) => void; openStepId?: string; onFinished: (s: Summary) => void }) {
   const data = useApp();
-  const [open, setOpen] = useState<string | null>(() => draft.items.find((i) => i.stepId === openStepId)?.key ?? draft.items.find((i) => (i.stepId ? !i.sets.length && !hurts(i) : !i.done))?.key ?? null);
+  const [open, setOpen] = useState<string | null>(() => (openStepId && draft.items.find((i) => i.stepId === openStepId)?.key) || draft.items.find((i) => (i.stepId ? !i.sets.length && !hurts(i) : !i.done))?.key || null);
   const [intro, setIntro] = useState(() => !data.entries.length && localStorage.getItem("calis.seenHow") !== "yes");
   const [rest, setRest] = useState<{ endsAt: number; total: number } | null>(null);
   const [picking, setPicking] = useState(false);
@@ -196,10 +251,17 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
   const update = (key: string, fn: (i: DraftItem) => DraftItem) => setDraft({ ...draft, items: draft.items.map((i) => (i.key === key ? fn(i) : i)) });
   const logged = toSave(draft);
   const sore = soreNow(draft, data.pain.resting);
+  // Pain marked a minute ago counts for the rest of this workout too.
+  const pain = useMemo(() => painNow(draft, data.skills, data.entries, data.today), [draft, data]);
+  const restNow = (i: DraftItem) => {
+    const step = i.stepId ? data.stepById.get(i.stepId) : undefined;
+    return !!step && !i.sets.length && !hurts(i) && ruledOut(pain, step);
+  };
+  const saving = useRef(false);
   /** Open whatever comes after an item, once it's finished. */
   const openNext = (key: string) => {
     const rest = draft.items.slice(draft.items.findIndex((i) => i.key === key) + 1);
-    const next = rest.find((i) => (i.stepId ? !i.sets.length : !i.done));
+    const next = rest.find((i) => (i.stepId ? !i.sets.length && !hurts(i) && !restNow(i) : !i.done));
     setOpen(next?.key ?? null);
     if (next) setTimeout(() => document.getElementById(`item-${next.key}`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
   };
@@ -216,12 +278,12 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
   const startRest = () => setRest({ endsAt: Date.now() + data.settings.restTimerSec * 1000, total: data.settings.restTimerSec });
 
   const finish = async () => {
-    const date = new Date().toISOString();
-    const newEntries = entriesFrom(draft, date);
-    const ctx = { achieveAfterCleanSessions: data.settings.achieveAfterCleanSessions, bodyweightKg: data.bodyweightKg };
+    if (saving.current) return; // a double tap
+    saving.current = true;
+    const newEntries = entriesFrom(draft, savedAt(draft, new Date()));
     const before = data.progress;
-    const after = computeProgress(data.skills, [...data.entries, ...newEntries], data.overrides, ctx);
-    const newlyAchieved = data.skills.flatMap((s) => s.steps).filter((s) => isPassed(after[s.id]) && !isPassed(before[s.id]));
+    const after = computeProgress(data.skills, [...data.entries, ...newEntries], data.overrides, data.rules);
+    const newlyAchieved = data.skills.flatMap((s) => s.steps).filter((s) => isEarned(after[s.id]) && !isEarned(before[s.id]));
     const levelUps: LevelUp[] = newlyAchieved.map((st) => {
       const skill = data.skillById.get(st.skillId)!;
       return { step: st, ladder: skill.steps.filter((x) => !x.optional || x.id === st.id), next: nextUp(skill, after) };
@@ -232,10 +294,9 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
       .map((st) => ({ step: st, status: levelUpStatus(after[st.id].cleanSessionsAtTarget, data.settings.achieveAfterCleanSessions) }));
     const bests: Summary["bests"] = [];
     for (const e of newEntries) {
-      const clean = e.sets.filter((s) => s.clean && !s.assisted).map((s) => s.value);
-      if (!clean.length) continue;
-      const value = Math.max(...clean);
-      const prev = Math.max(0, ...data.entries.filter((x) => x.stepId === e.stepId).flatMap((x) => x.sets.filter((s) => s.clean && !s.assisted).map((s) => s.value)), e.stepId.startsWith("free:") ? 0 : before[e.stepId]?.best ?? 0);
+      const step = data.stepById.get(e.stepId);
+      const value = bestValue([e], step);
+      const prev = Math.max(bestValue(data.entries.filter((x) => x.stepId === e.stepId), step), before[e.stepId]?.best ?? 0);
       if (value > prev) bests.push({ label: stepLabel(data, e.stepId), metric: data.stepById.get(e.stepId)?.metric ?? draft.items.find((i) => i.stepId === e.stepId)?.metric, value, prev });
     }
     await saveEntries(newEntries);
@@ -277,6 +338,8 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
               <ExerciseItem
                 key={item.stepId}
                 item={item}
+                pain={pain}
+                restNow={restNow(item)}
                 open={open === item.key}
                 leadIn={leadIn}
                 onToggle={() => setOpen(open === item.key ? null : item.key)}
@@ -285,8 +348,9 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
                 onNext={() => openNext(item.key)}
                 onSwap={(stepId) => {
                   const easier = { ...itemForStep(data, stepId, undefined, draft.deload), why: "Swapped for an easier one", change: undefined, swappedFrom: item.swappedFrom ?? item.stepId };
-                  setDraft({ ...draft, items: swapItem(draft.items, item.key, easier) });
-                  setOpen(easier.key);
+                  const items = swapItem(draft.items, item.key, easier);
+                  setDraft({ ...draft, items });
+                  setOpen(items.find((i) => i.stepId === stepId)!.key);
                 }}
                 onRemove={() => setDraft({ ...draft, items: draft.items.filter((i) => i.key !== item.key) })}
               />
@@ -331,9 +395,12 @@ function SessionView({ draft, setDraft, openStepId, onFinished }: { draft: Draft
 
       {picking && (
         <Picker
+          pain={pain}
+          easyWeek={draft.deload}
           onPick={(item) => {
-            setDraft({ ...draft, items: [...draft.items, item] });
-            setOpen(item.key);
+            const next = addItem(draft.items, item);
+            setDraft({ ...draft, items: next.items });
+            setOpen(next.open);
             setPicking(false);
           }}
           onClose={() => setPicking(false)}
@@ -401,9 +468,9 @@ function TickItem({ item, careful, open, onToggle, onDone }: { item: DraftItem; 
 }
 
 function ExerciseItem({
-  item, open, leadIn, onToggle, onChange, onSet, onNext, onSwap, onRemove,
+  item, pain, restNow, open, leadIn, onToggle, onChange, onSet, onNext, onSwap, onRemove,
 }: {
-  item: DraftItem; open: boolean; leadIn: number;
+  item: DraftItem; pain: PainRules; restNow: boolean; open: boolean; leadIn: number;
   onToggle: () => void; onChange: (fn: (i: DraftItem) => DraftItem) => void; onSet: () => void; onNext: () => void; onSwap: (stepId: string) => void; onRemove: () => void;
 }) {
   const data = useApp();
@@ -414,8 +481,9 @@ function ExerciseItem({
   // The one thing to do. In someone's own plan, their words come first.
   const todo = item.prescription || (step && plan ? doseText(step, plan) : step ? doseText(step, { sets: step.sets ?? 1, value: step.target }) : "Your own exercise");
   const isNew = !!step && !data.entries.some((e) => e.stepId === step.id);
-  const setsDone = isSideMetric(metric) ? Math.min(item.sets.filter((s) => s.side !== "R").length, item.sets.filter((s) => s.side !== "L").length) : item.sets.length;
-  const finished = metric === "check" ? item.sets.length > 0 : !!plan && setsDone >= plan.sets;
+  const goes = !!step && inGoes(step);
+  const count = setsDone(item, goes);
+  const finished = isFinished(item, goes);
   const [clean, setClean] = useState(true);
   const [assisted, setAssisted] = useState(false);
   const [side, setSide] = useState<Side>("L");
@@ -433,7 +501,7 @@ function ExerciseItem({
     if (isSideMetric(metric)) s.side = side;
     const n = Number(kg.replace(",", "."));
     if (weighted && n > 0) s.addedKg = n;
-    onChange((i) => ({ ...i, sets: metric !== "check" && gaveUp(i) ? [s] : [...i.sets, s] }));
+    onChange((i) => ({ ...i, sets: gaveUp(i) ? [s] : [...i.sets, s] }));
     if (isSideMetric(metric)) setSide(side === "L" ? "R" : "L");
     onSet();
   };
@@ -454,15 +522,25 @@ function ExerciseItem({
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sage text-sm font-700 text-bg" aria-label="Done">✓</span>
         ) : hurts(item) && !item.sets.length ? (
           <span className="shrink-0 text-sm font-600 text-coral">Stopped: it hurt</span>
-        ) : gaveUp(item) && metric !== "check" ? (
+        ) : gaveUp(item) ? (
           <span className="shrink-0 text-sm font-600 text-mute">Not yet</span>
         ) : item.sets.length > 0 && (
-          <span className="num shrink-0 rounded-lg bg-raised px-2 py-1 text-lg font-600">{setsDone}{plan && metric !== "check" ? `/${plan.sets}` : ""}</span>
+          <span className="num shrink-0 rounded-lg bg-raised px-2 py-1 text-lg font-600">{count}{plan && metric !== "check" ? `/${plan.sets * (goes ? plan.value : 1)}` : ""}</span>
         )}
+        {restNow && <span className="shrink-0 text-sm font-600 text-coral">Leave out</span>}
       </button>
 
       {open && (
         <div className="px-4 pb-4">
+          {restNow && (
+            <div className="mb-3 rounded-xl bg-coral/15 p-3 text-sm">
+              <p className="mb-2">This is hard on something that hurts, so leave it out for now.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={onNext}>Go to the next one</Button>
+                <Button variant="ghost" onClick={onRemove}>Remove it</Button>
+              </div>
+            </div>
+          )}
           {(item.why || item.change) && (
             <p className="mb-3 text-sm text-mute">
               {item.why}{item.why && "."} {item.change && <span className="text-chalk">{item.change}.</span>}
@@ -536,7 +614,7 @@ function ExerciseItem({
                 <li key={idx} className={cx("flex items-center rounded-xl border", s.clean ? "border-sage/50" : "border-line")}>
                   <button
                     className={cx("num min-h-11 px-3 text-lg font-600", !s.clean && "text-mute line-through")}
-                    onClick={() => onChange((i) => ({ ...i, sets: i.sets.map((x, k) => (k === idx ? { ...x, clean: !x.clean } : x)) }))}
+                    onClick={() => onChange((i) => ({ ...i, sets: switchForm(i.sets, idx) }))}
                     aria-label={`Set ${idx + 1}: ${fmtValue(metric, s.value)}, ${s.clean ? "good form" : "form broke"}. Tap to change.`}
                   >
                     {s.side && <span className="mr-1 text-sm text-mute">{s.side}</span>}
@@ -551,7 +629,7 @@ function ExerciseItem({
               ))}
             </ol>
           )}
-          {item.sets.length > 0 && <p className="mt-1 text-xs text-mute">Tap a set to switch it between good form and form broke.</p>}
+          {item.sets.some((s) => s.value > 0) && <p className="mt-1 text-xs text-mute">Tap a set to switch it between good form and form broke.</p>}
 
           {(finished || gaveUp(item) || (hurts(item) && !item.sets.length)) && <Button variant="primary" size="lg" className="mt-3 w-full" onClick={onNext}>Next</Button>}
 
@@ -570,7 +648,7 @@ function ExerciseItem({
               </Toggle>
             </div>
             {tooHard && step && !item.sets.length && (
-              <Easier step={step} onSwap={onSwap} onCouldNot={metric === "check" ? undefined : () => onChange((i) => ({ ...i, sets: [COULD_NOT] }))} />
+              <Easier step={step} pain={pain} onSwap={onSwap} onCouldNot={metric === "check" ? undefined : () => onChange((i) => ({ ...i, sets: [COULD_NOT] }))} />
             )}
             {gaveUp(item) && metric !== "check" && <p className="mt-3 text-sm">Saved as a try that didn't work, so the app makes it easier next time. Managed one after all? Just add it.</p>}
             {painOpen && (
@@ -616,10 +694,10 @@ function ExerciseItem({
 }
 
 /** An easier way to do a move, or the easier move before it. */
-function Easier({ step, onSwap, onCouldNot }: { step: Step; onSwap: (stepId: string) => void; onCouldNot?: () => void }) {
+function Easier({ step, pain, onSwap, onCouldNot }: { step: Step; pain: PainRules; onSwap: (stepId: string) => void; onCouldNot?: () => void }) {
   const data = useApp();
   const easier = [easierStep(data.skills, step), ...neighboursOf(step, data.skills).easier]
-    .find((s) => s && canDo(s, data.skillById.get(s.skillId)!, data.settings.equipment) && !data.pain.barred(s) && !data.pain.hurt(s).length);
+    .find((s) => s && canDo(s, data.skillById.get(s.skillId)!, data.settings.equipment) && !ruledOut(pain, s));
   const tip = step.regression ?? STARTING_EASIER[step.id];
   return (
     <div className="mt-3 space-y-2 rounded-xl bg-raised p-3 text-sm">
@@ -631,14 +709,14 @@ function Easier({ step, onSwap, onCouldNot }: { step: Step; onSwap: (stepId: str
   );
 }
 
-function Picker({ onPick, onClose }: { onPick: (i: DraftItem) => void; onClose: () => void }) {
+function Picker({ pain, easyWeek, onPick, onClose }: { pain: PainRules; easyWeek: boolean; onPick: (i: DraftItem) => void; onClose: () => void }) {
   const data = useApp();
   const [q, setQ] = useState("");
   const [custom, setCustom] = useState("");
   const [customMetric, setCustomMetric] = useState<Metric>("reps");
   const suggestions = useMemo(
-    () => data.skills.filter((s) => s.active).map((s) => nextUp(s, data.progress)).filter((s): s is Step => !!s),
-    [data],
+    () => data.skills.filter((s) => s.active).map((s) => nextUp(s, data.progress)).filter((s): s is Step => !!s && !ruledOut(pain, s)),
+    [data, pain],
   );
   const all = data.skills.flatMap((s) => s.steps);
   const results = q.trim() ? all.filter((s) => `${s.id} ${s.name} ${STEP_PLAIN[s.id]?.look ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 20) : suggestions;
@@ -652,8 +730,8 @@ function Picker({ onPick, onClose }: { onPick: (i: DraftItem) => void; onClose: 
         <ul className="mb-5 divide-y divide-line">
           {results.map((s) => (
             <li key={s.id}>
-              <button className="flex min-h-12 w-full items-center gap-2 py-2 text-left" onClick={() => onPick(itemForStep(data, s.id))}>
-                <span className="flex-1">{s.name}</span>
+              <button className="flex min-h-12 w-full items-center gap-2 py-2 text-left" onClick={() => onPick(itemForStep(data, s.id, undefined, easyWeek))}>
+                <span className="flex-1">{s.name}{ruledOut(pain, s) && <span className="block text-xs text-coral">Hard on something that hurts</span>}</span>
                 <span className="text-xs text-mute">{data.skillById.get(s.skillId)?.name}</span>
               </button>
             </li>

@@ -25,7 +25,6 @@ export const SKILL_MISTAKES: Record<string, string[]> = {
   HSU: [
     "Elbows flaring out wide. Keep them closer in, tracking back.",
     "Resting your head on the floor. Touch lightly and push straight back up; sitting on your neck is hard on it.",
-    "Hands too close to the wall, which makes you arch against it. Leave some space.",
     "Arching your back or letting your neck bend back. Keep your neck in line with your body.",
     "Rushing. Do slow wall lowerings onto a mat before the full range.",
   ],
@@ -131,6 +130,7 @@ Object.assign(SKILL_MISTAKES, {
 } satisfies Record<string, string[]>);
 
 /** Faults for one particular step. These show first. Keyed by step id. */
+const ARCHING = "Arching your back. Facing the wall, that tips you over, away from the wall. Squeeze your stomach and bottom, and keep your toes on the wall.";
 export const STEP_MISTAKES: Record<string, string[]> = {
   HS2: [
     "Walking in too close, with a banana back against the wall. Keep your body in one straight line, belly facing the wall.",
@@ -164,7 +164,11 @@ export const STEP_MISTAKES: Record<string, string[]> = {
   ],
   HSU3: [
     "Lowering too fast. Take 3-5 seconds to go down, then walk your feet down the wall straight away.",
+    ARCHING,
   ],
+  HSU4: [ARCHING],
+  HSU4b: [ARCHING],
+  HSU5: [ARCHING],
 };
 
 /** The faults to show for a step: its own first, then its skill's, up to `max`. */

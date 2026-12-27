@@ -77,7 +77,7 @@ describe("form library", () => {
 
 describe("wall handstands", () => {
   // The belly faces left in these drawings, so facing the wall means the wall is on the left.
-  for (const id of ["HS2", "HSU2", "HSU3", "HSU4", "HSU4b", "HSU5", "HSU6"]) {
+  for (const id of ["HS2", "HSU2", "HSU3", "HSU4", "HSU4b", "HSU5"]) {
     it(`${id}: faces the wall with the toes on it, as the tip for coming down says`, () => {
       const wall = FORM[id].props.find((p) => p.kind === "wall")!;
       if (wall.kind !== "wall") throw new Error("no wall");
@@ -89,6 +89,16 @@ describe("wall handstands", () => {
       }
     });
   }
+  it("HSU6: has the back to the wall and the heels on it, as hands on parallettes can't walk in or out", () => {
+    const wall = FORM.HSU6.props.find((p) => p.kind === "wall")!;
+    if (wall.kind !== "wall") throw new Error("no wall");
+    expect(wall.room).toBe("left");
+    for (const f of FORM.HSU6.frames) {
+      const b = resolve(f.p).body;
+      expect(Math.min(...jointsOf(b).map(([x]) => wall.x - x)), "nothing in the wall").toBeGreaterThan(0);
+      expect(wall.x - b.ankle[0], "heels to wall").toBeLessThan(12);
+    }
+  });
   it("brings the head down to the mat or floor", () => {
     for (const id of ["HSU3", "HSU4", "HSU5", "HSU6"]) {
       const [top, bottom] = FORM[id].frames.map((f) => resolve(f.p).body.shoulder);

@@ -3,11 +3,11 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { SKILLS } from "../data/skills";
 import { db, KV_GATE_MANUAL, KV_PROFILE, KV_SETTINGS } from "../db/db";
-import { latestBodyweight } from "../engine/body";
+import { latestBodyweight, weightOn } from "../engine/body";
 import { toDay } from "../engine/dates";
 import { aroundDay } from "../engine/dayChoice";
 import { doseHints, type DoseHint } from "../engine/dose";
-import { computeProgress } from "../engine/progress";
+import { computeProgress, type ProgressContext } from "../engine/progress";
 import { buildSession, intensityFor, painRules, type PainRules, type Session } from "../engine/session";
 import type {
   BodyEntry, Entry, Gate, Habit, HabitLog, Intensity, Metric, Override, Profile, SessionTemplate, Settings, Skill, Step, StepProgress,
@@ -30,6 +30,8 @@ export interface AppData {
   profile: Profile;
   gateManual: Record<string, boolean>;
   progress: Record<string, StepProgress>;
+  /** What progress is worked out with. */
+  rules: ProgressContext;
   stepById: Map<string, Step>;
   skillById: Map<string, Skill>;
   bodyweightKg?: number;
@@ -72,10 +74,12 @@ function useAppDataRaw(): AppData | undefined {
     const gateManual = (map.get(KV_GATE_MANUAL) as Record<string, boolean>) ?? {};
     const sortedSkills = [...skills].sort(bySeedOrder);
     const bodyweightKg = latestBodyweight(body, profile.bodyweightKg);
-    const progress = computeProgress(sortedSkills, entries, overrides, {
+    const rules: ProgressContext = {
       achieveAfterCleanSessions: settings.achieveAfterCleanSessions,
       bodyweightKg,
-    });
+      weightOn: (day) => weightOn(body, day, profile.bodyweightKg),
+    };
+    const progress = computeProgress(sortedSkills, entries, overrides, rules);
     const deload = deloadInfo(settings, today);
     const warnings = [
       ...painWarnings(entries, today),
@@ -110,6 +114,7 @@ function useAppDataRaw(): AppData | undefined {
       profile,
       gateManual,
       progress,
+      rules,
       stepById: new Map(sortedSkills.flatMap((s) => s.steps).map((s) => [s.id, s])),
       skillById: new Map(sortedSkills.map((s) => [s.id, s])),
       bodyweightKg,

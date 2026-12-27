@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { GATES, HABITS, SKILLS } from "../data/skills";
 import { STARTING_STATE } from "../data/startingState";
 import { TEMPLATES } from "../data/templates";
-import { kgToGoal, latestBodyweight, pctOfBodyweight, progressToTarget, sevenDayAverage } from "./body";
+import { kgToGoal, latestBodyweight, weightOn, pctOfBodyweight, progressToTarget, sevenDayAverage } from "./body";
 import { addDays, daysBetween, weekStart } from "./dates";
 import { doseHints } from "./dose";
 import { evaluateGate, manualKey } from "./gates";
@@ -209,6 +209,15 @@ describe("E4 gates", () => {
   });
 });
 
+describe("readiness checks and skipped steps", () => {
+  it("doesn't count a skipped step as ready", () => {
+    const oa0 = GATES.find((g) => g.id === "OA0")!;
+    const done = oa0.requires.flatMap((id) => step(id).requires).map((stepId): Override => ({ stepId, status: "achieved" }));
+    const p = computeProgress(SKILLS, [], [...done, ...oa0.requires.map((stepId) => ({ stepId, skipped: true }))], ctx);
+    expect(evaluateGate(oa0, p, (id) => id, {}).metCount).toBe(0);
+  });
+});
+
 describe("E5 overload", () => {
   it("activating a fourth strength skill warns (acceptance)", () => {
     const skills = clone();
@@ -367,6 +376,8 @@ describe("going upside down", () => {
     for (const id of ["HSU2", "HSU3", "HSU4", "HSU5"]) expect(before(id), id).toContain("HS2b");
     // Asked for by the step itself, so an old tick on the hold before it can't let anyone through.
     expect(step("HSU3").requires).toEqual(expect.arrayContaining(["HS2b", "HSU1"]));
+    // Two more moves that go upside down and can tip over.
+    for (const id of ["PR4", "AB3"]) expect(step(id).requires, id).toContain("HS2b");
   });
   it("only takes getting down safely as done from harder handstands, not from holding one at the wall", () => {
     const after = (id: string) => computeProgress(SKILLS, [], [{ stepId: id, status: "achieved" }], ctx).HS2b.status;
@@ -375,6 +386,16 @@ describe("going upside down", () => {
   });
   it("says how to come down on the first step that goes up", () => {
     for (const id of ["HS2", "HSU2"]) expect(step(id).cues.join(" "), id).toMatch(/to come down, walk/i);
+  });
+  it("says how to get out of every wall handstand push-up, also when stuck at the bottom", () => {
+    for (const id of ["HSU3", "HSU4", "HSU4b", "HSU5"]) expect(step(id).cues.join(" "), id).toMatch(/walk your feet down the wall/i);
+    for (const id of ["HSU3", "HSU4", "HSU4b", "HSU5"]) expect(step(id).cues.join(" "), id).toMatch(/from the wall/i);
+    const raised = step("HSU6");
+    expect(raised.cues.join(" ")).toMatch(/back to the wall/i);
+    expect(raised.cues.join(" ")).toMatch(/to come down/i);
+    expect(raised.cues.join(" ")).toMatch(/stuck/i);
+    expect(raised.cues.join(" ")).not.toMatch(/walk your/i);
+    expect(raised.requires).toContain("HS3"); // kicking up gently
   });
 });
 
@@ -436,5 +457,50 @@ describe("dates", () => {
     expect(weekStart("2026-12-14")).toBe("2026-12-14");
     expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
     expect(daysBetween("2026-12-14", "2027-01-04")).toBe(21);
+  });
+});
+
+describe("what counts as a session", () => {
+  const ten = (date: string, workoutId?: string) => hold("PU1", date, [10, 10, 10], true, { ...(workoutId && { workoutId }) });
+  const status = (...e: Entry[]) => computeProgress(clone(), e, [], ctx).PU1.status;
+  it("counts the same move twice in one workout as one", () => {
+    expect(status(ten("2026-12-20", "w1"), ten("2026-12-20", "w1"))).toBe("in_progress");
+    expect(status(ten("2026-12-20", "w1"), ten("2026-12-22", "w2"))).toBe("achieved");
+  });
+  it("adds the sets of one workout together", () => {
+    const part = (workoutId: string, date: string, n: number) => hold("PU1", date, Array(n).fill(10), true, { workoutId });
+    expect(status(part("w1", "2026-12-20", 2), part("w1", "2026-12-20", 1), part("w2", "2026-12-22", 3))).toBe("achieved");
+  });
+  it("doesn't pass a step whose target can't be read", () => {
+    for (const target of [NaN, null, 0] as number[]) {
+      const skills = clone().map((s) => ({ ...s, steps: s.steps.map((x) => (x.id === "PU1" ? { ...x, target } : x)) }));
+      expect(computeProgress(skills, [ten("2026-12-20"), ten("2026-12-22")], [], ctx).PU1.status).toBe("in_progress");
+    }
+  });
+});
+
+describe("weighted steps and a changing body weight", () => {
+  const pull = (date: string): Entry => ({ stepId: "MU3", date: `${date}T10:00:00`, sets: [{ value: 2, clean: true, addedKg: 14 }] });
+  const weighed = [{ date: "2026-12-01", kg: 70 }, { date: "2026-12-20", kg: 75 }];
+  const at = (day: string) => weightOn(weighed, day);
+  it("knows what someone weighed on a day", () => {
+    expect([at("2026-11-01"), at("2026-12-10"), at("2026-12-20"), at("2027-01-05")]).toEqual([70, 70, 75, 75]);
+    expect(weightOn([], "2026-12-10", 62)).toBe(62);
+  });
+  it("keeps a weighted pull-up earned at the weight of that day", () => {
+    const c = { ...ctx, bodyweightKg: 75, weightOn: at };
+    expect(computeProgress(clone(), [pull("2026-12-05"), pull("2026-12-08")], [], c).MU3.status).toBe("achieved");
+    expect(computeProgress(clone(), [pull("2026-12-21"), pull("2026-12-23")], [], c).MU3.status).toBe("in_progress");
+  });
+});
+
+describe("skipping", () => {
+  const p = (...skip: string[]) => computeProgress(clone(), [], skip.map((stepId) => ({ stepId, skipped: true })), ctx);
+  it("only opens the next step once the skipped one could be started", () => {
+    expect(p("PL5").PL6.status).toBe("locked");
+    expect(isPassed(p("PL5").PL5)).toBe(false);
+    expect(p("PU1").PU2.status).toBe("available");
+    expect(p("PU1", "PU2").PU3.status).toBe("available");
+    expect(p("PU2").PU3.status).toBe("locked");
   });
 });

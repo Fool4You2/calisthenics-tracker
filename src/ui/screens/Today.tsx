@@ -16,6 +16,7 @@ import { GoalProgress } from "../components/GoalProgress";
 import { HomeScreenNote } from "../components/HomeScreenNote";
 import { Button, cx, fmtDate, fmtValue, IntensityPicker, isHoldMetric, LinkButton, lowerFirst, Page, Panel, PriorityTag, Section, WarningCard } from "../components/ui";
 import { stepLabel, useApp } from "../data";
+import { loadDraft, resume, toSave } from "../draft";
 import { href } from "../router";
 
 export function TodayScreen() {
@@ -182,6 +183,19 @@ export function TodayScreen() {
 function BuiltForYou({ goal, first }: { goal?: string; first: boolean }) {
   const { session, intensity, deload, entries, today, skillById } = useApp();
   const doneToday = entries.some((e) => toDay(e.date) === today);
+  const unfinished = loadDraft();
+  const state = unfinished && resume(unfinished, new Date(), true);
+  if (state === "continue") {
+    return (
+      <Section title="Today's workout">
+        <Panel>
+          <p className="mb-1 font-600">You're in the middle of a workout</p>
+          <p className="mb-3 text-sm text-mute">What you did so far is kept: {toSave(unfinished!).map((i) => i.label).join(", ") || "your warm-up"}.</p>
+          <LinkButton to="/log" variant="primary" className="w-full !min-h-14 text-lg">Continue workout</LinkButton>
+        </Panel>
+      </Section>
+    );
+  }
   if (doneToday) {
     return (
       <Section title="Today's workout">
@@ -197,6 +211,7 @@ function BuiltForYou({ goal, first }: { goal?: string; first: boolean }) {
     <Section title={first ? "Your first workout" : "Today's workout"} aside={session.items.length ? `About ${session.minutes} minutes` : undefined}>
       <Panel>
         <IntensityPicker value={intensity} onChange={setDayIntensity} />
+        {state === "ask" && <p className="mt-2 text-sm text-amber">You didn't finish your workout from {fmtDate(toDay(unfinished!.startedAt), { weekday: "long", day: "numeric", month: "long" })}. You can save it when you start this one.</p>}
         {deload.isDeload && <p className="mt-2 text-sm text-steel">It's your easy week, so today is lighter whatever you pick.</p>}
         {session.lightDay && <p className="mt-2 text-sm text-steel">You trained yesterday, so the muscles that worked hard rest today.</p>}
         {session.spared.length > 0 && <p className="mt-2 text-sm text-steel">Your own workout yesterday trained your {listText(session.spared.map((s) => SLOT_WORDS[s]))}, so they rest today.</p>}

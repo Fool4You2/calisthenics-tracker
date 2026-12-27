@@ -162,7 +162,7 @@ describe("more or less work, from what was logged", () => {
   it("always asks for enough to move up once the target is reached, even on easy", () => {
     for (const s of SKILLS.flatMap((x) => x.steps).filter((x) => x.metric !== "check")) for (const intensity of ["easy", "medium", "hard"] as const) {
       const w = workload(s, [log(s.id, day(1), { sets: s.sets ?? 1, value: s.target }, Array(s.sets ?? 1).fill(s.target))], { ...o, intensity });
-      expect(w.value, s.id).toBe(s.target);
+      expect(s.goes ? w.sets * w.value : w.value, s.id).toBe(s.target);
       expect(w.sets, s.id).toBeGreaterThanOrEqual(s.sets ?? 1);
     }
   });
@@ -260,7 +260,8 @@ describe("after a move hurt", () => {
     const p = ready("PL", "PL4");
     p.overrides.push({ stepId: "PL3", status: "achieved" });
     expect(skillIds(p.session([]), "PL")).toEqual(["PL4"]);
-    expect(skillIds(p.session([ouch("PL3")]), "PL")).toEqual(["PL2"]);
+    // Not the leaning push-up in between, which bends a sore wrist just as far.
+    expect(skillIds(p.session([ouch("PL3")]), "PL")).toEqual(["PL1"]);
   });
   it("keeps going down while the easier one hurts too", () => {
     expect(skillIds(ready("PL", "PL3").session([ouch("PL2", "2026-12-17"), ouch("PL3")]), "PL")).toEqual(["PL1"]);
@@ -477,5 +478,200 @@ describe("swapping a move for an easier one", () => {
   });
   it("goes back when the person does the harder step themselves", () => {
     expect(pushes([swapped, log("PU3", "2026-12-20", { sets: 3, value: 5 }, [5, 5, 5])], "2026-12-22")[0].step.id).toBe("PU3");
+  });
+});
+
+// ---------- found by the third review ----------
+
+/** Everything a step builds on, ticked off by hand. */
+const below = (...targets: string[]): Override[] => {
+  const seen = new Set<string>();
+  const visit = (id: string) => step(id).requires.forEach((r) => !seen.has(r) && visit((seen.add(r), r)));
+  targets.forEach(visit);
+  return [...seen].map((stepId) => ({ stepId, status: "achieved" }));
+};
+const readyFor = (skillId: string, stepId: string, equipment = ALL) => {
+  const p = person({ goal: { skillId, stepId }, numbers: athlete.numbers, equipment });
+  p.overrides.push(...below(stepId));
+  return p;
+};
+const sore = (id: string, joint: PainFlag["joint"], level: 2 | 3 = 2) => log(id, "2026-12-19", { sets: 1, value: 1 }, [1], { pain: [{ joint, level }] });
+
+describe("skipping a step that's still locked", () => {
+  const skipping = (skillId: string, stepId: string) => {
+    const p = person({ goal: goalOf(skillId), equipment: ALL });
+    p.overrides.push({ stepId, skipped: true });
+    return ids(p.session());
+  };
+  it("never puts what comes after it in a beginner's workout, for any step", () => {
+    for (const s of SKILLS.flatMap((x) => x.steps).filter((x) => x.requires.length)) {
+      expect(skipping(s.skillId, s.id), s.id).toEqual(ids(person({ goal: goalOf(s.skillId), equipment: ALL }).session()));
+    }
+  });
+});
+
+describe("the move to do instead of one that hurt", () => {
+  const instead = (skillId: string, id: string, joint: "elbow" | "shoulder", equipment = ALL) => ids(readyFor(skillId, id, equipment).session([sore(id, joint)]));
+  /** Slow lowering, dips and big pulls: as hard on elbows and shoulders as what they'd replace, or harder. */
+  const ROUGH = ["PB4", "PB7", "DP1", "DP3", "DP4", "DP5", "OAP1", "OAP2", "OAP3", "OAP4", "MU2", "MU3", "MU4", "MU5", "MU6", "MU7", "HSU3", "PL2", "BL0b", "BL1", "BL2"];
+  it("isn't slow lowering after a pull-up hurt an elbow", () => {
+    const s = instead("PB", "PB5", "elbow");
+    expect(s).not.toContain("PB4");
+    expect(s).toContain("PB3");
+  });
+  it("isn't more dips after dips hurt a shoulder", () => {
+    for (const equipment of [ALL, { ...NONE, B: true }]) expect(instead("MU", "MU4", "shoulder", equipment).filter((id) => step(id).skillId === "DP" && id !== "DP2")).toEqual([]);
+  });
+  it.each(["elbow", "shoulder"] as const)("never loads the sore %s as hard, whatever hurt", (joint) => {
+    for (const s of SKILLS.filter((x) => ["PB", "MU", "FL", "BL", "OAP", "DP", "HSU", "PL"].includes(x.id)).flatMap((x) => x.steps)) {
+      const slot = slotOf(s.skillId);
+      const p = readyFor(s.skillId, s.id);
+      const got = p.session([sore(s.id, joint)]).items.filter((i) => i.slot === slot).map((i) => i.step.id);
+      expect(got.filter((id) => ROUGH.includes(id)), `${s.id}: ${got}`).toEqual([]);
+    }
+  });
+});
+
+describe("pain in a small exercise", () => {
+  it("doesn't take someone's handstand away when it was a stomach exercise that hurt", () => {
+    const p = readyFor("HS", "HS7");
+    p.overrides.push({ stepId: "CO3", status: "achieved" });
+    for (const joint of ["elbow", "shoulder", "other"] as const) for (const id of ["CO2", "CO3", "CO4"]) {
+      expect(ids(p.session([sore(id, joint)])), `${id} ${joint}`).toContain("HS7");
+    }
+  });
+  it("still holds back harder moves for the same muscles", () => {
+    expect(ids(readyFor("PS", "PS2").session([sore("SQ4", "other")]))).not.toContain("PS2");
+    expect(ids(readyFor("PL", "PL3").session([sore("PU5", "wrist")]))).not.toContain("PL3");
+  });
+});
+
+describe("how much to do next time", () => {
+  const next = (id: string, entries: Entry[], today: string, extra = {}) => workload(step(id), entries, { intensity: "medium", today, ...extra });
+  const free = (id: string, date: string, values: number[]): Entry => ({ stepId: id, date: `${date}T10:00:00`, sets: values.map((value) => ({ value, clean: true })) });
+
+  it("goes by what was done when it came from someone's own plan", () => {
+    expect(next("PU6", [free("PU6", "2026-12-01", [10, 10])], "2026-12-03", { best: 10 }).value).toBe(10);
+    expect(next("CO2", [free("CO2", "2026-12-01", [30])], "2026-12-03", { best: 30 }).value).toBe(30);
+    expect(next("SQ2", [free("SQ2", "2026-12-01", [6])], "2026-12-03").value).toBeGreaterThanOrEqual(6);
+  });
+  it("never asks for more after someone fell short coming back from a break", () => {
+    const before = log("CO2", "2026-10-01", { sets: 3, value: 24 }, [24, 24, 24]);
+    const back = next("CO2", [before], "2026-10-31");
+    const short = (extra: Partial<Entry> = {}) => next("CO2", [before, log("CO2", "2026-10-31", { sets: 3, value: back.value }, [12, 11, 10], extra)], "2026-11-02").value;
+    expect(short()).toBeLessThanOrEqual(back.value);
+    expect(short({ feel: "hard" })).toBeLessThan(back.value);
+  });
+  it.each(["PU4", "PU6", "CO2", "PL3"])("lets someone who does %s every 15 days finish it", (id) => {
+    let entries: Entry[] = [];
+    for (let n = 0; n < 25; n++) {
+      const day = addDays("2026-01-01", n * 15);
+      const w = next(id, entries, day);
+      entries = [...entries, log(id, day, w, Array(w.sets).fill(w.value))];
+    }
+    expect(computeProgress(SKILLS, entries, below(id), ctx)[id].status).toBe("achieved");
+  });
+  it("still eases off when the break was much longer than usual", () => {
+    const e = ["2026-01-01", "2026-01-16", "2026-01-31"].map((d) => log("CO2", d, { sets: 3, value: 24 }, [24, 24, 24]));
+    expect(next("CO2", e, "2026-04-01").change).toBe("break");
+  });
+  it("doesn't call it a break when it was done in an easy week", () => {
+    const e = [log("CO2", "2026-01-21", { sets: 3, value: 24 }, [24, 24, 24]), log("CO2", "2026-01-28", { sets: 2, value: 12 }, [12, 12], { deload: true })];
+    expect(next("CO2", e, "2026-02-05").change).not.toBe("break");
+  });
+  it("doesn't shrink for someone who always leaves the last set out", () => {
+    let entries: Entry[] = [];
+    for (let n = 0; n < 12; n++) {
+      const day = addDays("2026-01-01", n * 3);
+      const w = next("PU6", entries, day);
+      expect(w.value, day).toBe(7);
+      entries = [...entries, log("PU6", day, w, Array(w.sets - 1).fill(w.value))];
+    }
+  });
+});
+
+describe("amounts that crept up", () => {
+  const day = (n: number) => addDays("2026-12-01", n * 3);
+  it("never asks for more in an easy week than in a normal one", () => {
+    for (const s of SKILLS.flatMap((x) => x.steps)) for (const intensity of ["easy", "medium", "hard"] as const) for (const past of [[], [log(s.id, day(0), { sets: s.sets ?? 1, value: s.target }, Array(s.sets ?? 1).fill(s.target))]]) {
+      const [normal, easy] = [false, true].map((easyWeek) => workload(s, past, { intensity, today: day(1), easyWeek }));
+      expect(easy.sets * easy.value, `${s.id} ${intensity}`).toBeLessThanOrEqual(normal.sets * normal.value);
+    }
+  });
+  it("doesn't keep raising a finished move for someone who can't do more", () => {
+    let entries: Entry[] = [];
+    for (let n = 0; n < 14; n++) {
+      const w = workload(step("PU4"), entries, { intensity: "medium", today: day(n), best: 3, keepUp: true });
+      expect(w.value, day(n)).toBeLessThanOrEqual(4);
+      entries = [...entries, log("PU4", day(n), w, Array(w.sets).fill(Math.min(3, w.value)), { feel: "hard" })];
+    }
+  });
+  it("goes up once, not twice, when the same workout was saved twice", () => {
+    const one = log("PU6", day(0), { sets: 3, value: 7 }, [7, 7, 7], { workoutId: "w1" });
+    const next = (e: Entry[]) => workload(step("PU6"), e, { intensity: "medium", today: day(1) }).value;
+    expect(next([one, { ...one }])).toBe(next([one]));
+  });
+});
+
+describe("steps done as single goes with rest between", () => {
+  const goes = ["PB4", "DP3", "HSU3", "PR2", "PR4", "PR5"];
+  it.each(goes)("%s counts goes done one at a time", (id) => {
+    const one = (d: string) => log(id, d, { sets: 5, value: 1 }, [1, 1, 1, 1, 1]);
+    expect(computeProgress(SKILLS, [one("2026-12-01"), one("2026-12-04")], below(id), ctx)[id].status).toBe("achieved");
+  });
+  it.each(goes)("%s asks for single goes, no more than it takes", (id) => {
+    let entries: Entry[] = [];
+    for (let n = 0; n < 4; n++) {
+      const day = addDays("2026-12-01", n * 3);
+      const w = workload(step(id), entries, { intensity: "medium", today: day });
+      expect(w.value).toBe(1);
+      expect(w.sets).toBeGreaterThanOrEqual(3);
+      expect(w.sets).toBeLessThanOrEqual(5);
+      entries = [...entries, log(id, day, w, Array(w.sets).fill(1))];
+    }
+    expect(computeProgress(SKILLS, entries, below(id), ctx)[id].status).toBe("achieved");
+  });
+  it("carries on sensibly from amounts saved the old way", () => {
+    const old = log("PB4", "2026-12-01", { sets: 3, value: 4 }, [4, 4, 4]);
+    expect(workload(step("PB4"), [old], { intensity: "medium", today: "2026-12-04" })).toMatchObject({ sets: 5, value: 1 });
+  });
+  it("lowers it when fewer than half worked", () => {
+    const few = log("PB4", "2026-12-01", { sets: 4, value: 1 }, [1], { feel: "hard" });
+    expect(workload(step("PB4"), [few], { intensity: "medium", today: "2026-12-04" })).toMatchObject({ sets: 3, value: 1 });
+  });
+});
+
+describe("nothing goes missing for weeks", () => {
+  /** Train three times a week, one short of what's asked, and list which kinds of move each workout had. */
+  const weeks = (who: Person, count: number, tweak = (_: string, v: number) => Math.max(1, v - 1)) => {
+    const p = person(who);
+    let entries: Entry[] = [];
+    const out: Session[] = [];
+    for (let n = 0; n < count * 3; n++) {
+      const today = addDays("2026-01-05", Math.floor(n / 3) * 7 + (n % 3) * 2);
+      const s = p.session(entries, today);
+      out.push(s);
+      entries = entries.concat(s.items.map((i) => {
+        const value = tweak(i.step.id, i.value);
+        const sides = i.step.metric.endsWith("each_side") ? (["L", "R"] as const) : [undefined];
+        return { stepId: i.step.id, date: `${today}T10:00:00`, plan: { sets: i.sets, value: i.value }, sets: Array(i.sets).fill(0).flatMap(() => sides.map((side) => ({ value, clean: true, addedKg: 20, ...(side && { side }) }))) };
+      }));
+    }
+    return out;
+  };
+  it("trains legs about as often as other muscles on the easy level", () => {
+    for (const goal of [{ skillId: "HSU", stepId: "HSU8" }, goalOf("HS"), goalOf("PL")]) {
+      const all = weeks({ goal, equipment: ALL, intensity: "easy" }, 12);
+      const count = (slot: string) => all.filter((s) => s.items.some((i) => i.slot === slot)).length;
+      expect(count("legs"), JSON.stringify(goal)).toBeGreaterThanOrEqual(12);
+      expect(Math.abs(count("legs") - count("pull")), JSON.stringify(goal)).toBeLessThanOrEqual(3);
+    }
+  });
+  it("keeps handstand practice going while a stomach exercise holds up the next step", () => {
+    const stuck = (id: string, v: number) => (id === "CO3" ? Math.min(15, v) : v);
+    for (const numbers of [{}, { pushUps: 10, plankS: 45, wallHandstandS: 25 }]) {
+      const all = weeks({ goal: goalOf("HS"), numbers, equipment: ALL }, 14, stuck);
+      expect(all.filter((s) => !s.items.some((i) => i.step.skillId === "HS")).length, JSON.stringify(numbers)).toBe(0);
+    }
   });
 });

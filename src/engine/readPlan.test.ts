@@ -92,9 +92,46 @@ describe("reading a workout plan", () => {
   });
   it("finds nothing in a photo of something else", () => {
     expect(readPlan([photo("Milk 2 litres", "Total 14.50", "Thank you for shopping")]).workouts).toEqual([]);
-    expect(readPlan([])).toEqual({ workouts: [], guessedDays: false });
+    expect(readPlan([])).toEqual({ workouts: [], guessedDays: false, unread: [] });
   });
   it("names workouts by their muscles", () => {
     expect([nameFor(["chest", "shoulders", "triceps"]), nameFor(["legs"]), nameFor(["chest", "back"]), nameFor([])]).toEqual(["Push", "Legs", "Chest and back", "Workout"]);
+  });
+});
+
+describe("days that are easy to lose", () => {
+  it("reads short forms of body parts", () => {
+    expect(week(photo("Mon   Chest & Tris", "Tue   Back & Bis", "Wed   Rest", "Thu   Legs", "Fri   Shoulders & Abs", "Sat   Glutes & Hams"))).toEqual({
+      Mon: "chest,triceps", Tue: "back,biceps", Thu: "legs", Fri: "shoulders,core", Sat: "legs",
+    });
+    for (const [text, muscles] of [["Arm day", "biceps,triceps"], ["Ab day", "core"], ["Quads", "legs"], ["Upper Power", "chest,shoulders,triceps,back,biceps"], ["Fullbody", "chest,shoulders,back,legs,core"], ["FBW", "chest,shoulders,back,legs,core"]]) {
+      expect(week(photo(`Mon   ${text}`, "Tue   Rest")).Mon?.split(",").sort().join(), text).toBe(muscles.split(",").sort().join());
+    }
+  });
+  it("reads a day with a time or a note beside it", () => {
+    expect(week(photo("Mon    Chest & Triceps    60 min", "Tue    Back & Biceps      60min", "Wed    Rest", "Thu    Legs               45 min", "Fri    Legs (volume work) 1 hour"))).toEqual({
+      Mon: "chest,triceps", Tue: "back,biceps", Thu: "legs", Fri: "legs",
+    });
+  });
+  it("leaves the time out of the workout's name", () => {
+    const names = (...l: string[]) => readPlan([photo(...l)]).workouts.map((w) => w.name);
+    expect(names("Mon    Chest & Triceps    60 min", "Tue    Back & Biceps - 1 hour", "Wed   Legs (45min)", "Thu   Upper 1")).toEqual(["Chest & Triceps", "Back & Biceps", "Legs", "Upper 1"]);
+  });
+  it("keeps a day it doesn't understand, to be filled in", () => {
+    const r = readPlan([photo("Mon   Chest", "Tue   Yoga", "Wed   Rest", "Thu   Football practice")]);
+    expect(r.workouts.map((w) => [w.days.join(), w.name, w.muscles.length])).toEqual([["Mon", "Chest", 1], ["Tue", "Yoga", 0], ["Thu", "Football practice", 0]]);
+    expect(r.unread).toEqual([]);
+  });
+  it("says which days it found nothing for", () => {
+    const r = readPlan([photo("Monday", "Bench press 4x8", "Tuesday", "Wednesday", "Squats 5x5", "Thursday", "Off")]);
+    expect(r.unread).toEqual(["Tue"]);
+  });
+  it("doesn't take a line about resting between sets for a rest day", () => {
+    expect(week(photo("Monday - Chest and back", "Rest between sets", "Tuesday - Rest day"))).toEqual({ Mon: "chest,back" });
+  });
+  it("still reads an exercise beside the day as an exercise", () => {
+    const r = readPlan([photo("Mon   Back squat 5x5", "Tue   Chest supported row 4x10")]);
+    expect(r.workouts.map((w) => w.exercises.length)).toEqual([1, 1]);
+    expect(r.workouts[0].muscles).toEqual(["legs"]);
   });
 });

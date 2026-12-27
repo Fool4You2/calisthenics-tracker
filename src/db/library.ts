@@ -1,5 +1,5 @@
 // Brings a saved skill library up to date with the built-in one: new skills and new in-between steps are
-// added, and the links between steps are refreshed. Targets, names, tips and progress the person has
+// added, and the links between steps are refreshed. Amounts that can't be read are put back. Targets, names, tips and progress the person has
 // saved are never touched here (see wording.ts for wording). Safe to run on every launch.
 import { SKILLS } from "../data/skills";
 import type { Skill, Step } from "../engine/types";
@@ -28,7 +28,10 @@ export function mergeSkill(saved: Skill, def: Skill): Skill | undefined {
       return structuredClone(d);
     }
     mine.delete(d.id);
-    for (const k of ["order", "requires", "easier", "needs", "implied"] as const) changed = put(s, k, d[k] as never) || changed;
+    for (const k of ["order", "requires", "easier", "needs", "implied", "goes"] as const) changed = put(s, k, d[k] as never) || changed;
+    // Amounts that were once saved as something unreadable.
+    const bad = (n: unknown) => n !== undefined && !(typeof n === "number" && n > 0 && Number.isFinite(n));
+    for (const k of ["target", "sets", "altTarget", "minAddedPctBW"] as const) if (bad(s[k])) changed = put(s, k, d[k] as never) || changed;
     // A step that used to be skippable and now sits on the main path.
     if (d.implied && !d.optional && s.optional) changed = put(s, "optional", undefined) || changed;
     return s;

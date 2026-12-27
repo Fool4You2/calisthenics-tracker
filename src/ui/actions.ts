@@ -91,8 +91,13 @@ export async function deleteBodyEntry(id: number) {
   await db.body.delete(id);
 }
 
+/** Save a finished workout. One that's already saved, from a double tap or another tab, isn't saved again. */
 export async function saveEntries(entries: Entry[]) {
-  await db.entries.bulkAdd(entries);
+  await db.transaction("rw", db.entries, async () => {
+    const id = entries[0]?.workoutId;
+    if (id && (await db.entries.where("workoutId").equals(id).count())) return;
+    await db.entries.bulkAdd(entries);
+  });
 }
 
 /** Save the goal and start training for it: the goal becomes the main skill, and what leads to it joins in. */

@@ -89,11 +89,13 @@ export function blankWorkout(workouts: OtherWorkout[]): OtherWorkout {
 export const isComplete = (w: OtherWorkout) => w.days.length > 0 && w.muscles.length > 0;
 
 /** The workouts that were read, to check and correct. Also how to fill a plan in by hand. */
-export function PlanEditor({ workouts, onChange, guessedDays }: { workouts: OtherWorkout[]; onChange: (w: OtherWorkout[]) => void; guessedDays: boolean }) {
+export function PlanEditor({ workouts, onChange, guessedDays, unread }: { workouts: OtherWorkout[]; onChange: (w: OtherWorkout[]) => void; guessedDays: boolean; unread: DayKey[] }) {
+  const missing = unread.filter((d) => !workoutsOn(d, workouts).length);
   const set = (id: string, patch: Partial<OtherWorkout>) => onChange(workouts.map((w) => (w.id === id ? { ...w, ...patch } : w)));
   return (
     <div>
       {guessedDays && <p className="mb-3 rounded-2xl border border-amber/40 bg-surface p-4 text-sm">Your plan didn't give a weekday for every workout, so some of these days are a guess. Tap the days you really do each one.</p>}
+      {missing.length > 0 && <p className="mb-3 rounded-2xl border border-amber/40 bg-surface p-4 text-sm">I couldn't read what you do on {listText(missing.map((d) => DAY_NAMES[d]))}. If you train then, tap Add a workout below. If it's a rest day, leave it.</p>}
       <div className="space-y-3">
         {workouts.map((w, i) => (
           <Panel key={w.id}>

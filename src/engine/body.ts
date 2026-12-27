@@ -7,6 +7,12 @@ export function latestBodyweight(entries: BodyEntry[], fallback?: number): numbe
   return [...entries].sort((a, b) => b.date.localeCompare(a.date))[0].kg;
 }
 
+/** What someone weighed on a day: the last weigh-in up to then, or the first one after it. */
+export function weightOn(entries: BodyEntry[], day: string, fallback?: number): number | undefined {
+  const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date));
+  return (sorted.filter((e) => e.date <= day).at(-1) ?? sorted[0])?.kg ?? fallback;
+}
+
 export function sevenDayAverage(entries: BodyEntry[], today: string): number | undefined {
   const from = addDays(toDay(today), -6);
   const win = entries.filter((e) => e.date >= from && e.date <= toDay(today));

@@ -35,6 +35,14 @@ describe("the warm-up when something hurts", () => {
   });
 });
 
+it("doesn't tell anyone facing the wall to fix an arch by moving their hands", () => {
+  for (const id of ["HSU3", "HSU4", "HSU4b", "HSU5"]) {
+    const text = mistakesFor(id, "HSU").join(" ");
+    expect(text, id).not.toMatch(/makes you arch against it/i);
+    expect(text, id).toMatch(/tips you over, away from the wall/i);
+  }
+});
+
 it("gives one way of coming down from the wall, facing it", () => {
   expect(mistakesFor("HSU3", "HSU")[0]).toMatch(/walk your feet down/i);
   expect(mistakesFor("HSU3", "HSU")[0]).not.toMatch(/step off/i);

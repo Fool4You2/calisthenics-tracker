@@ -125,6 +125,17 @@ const hspu = (floorY: number, props: Prop[], o: Partial<Pose> = {}, slow = 1.3, 
   props,
 });
 
+/** With the hands on parallettes: back to the wall, heels resting on it, as raised hands can't walk in or out. */
+const BACK_WALL = 39;
+const hspuRaised = (): Drawn => ({
+  frames: [
+    { p: hsAt([0, PAR[1] - 61.3], { armTo: PAR, torso: 192, leg: [15.5, 15.5], foot: 17 }), hold: 0.6 },
+    // The heels slide down the wall; the head comes down just in front of it.
+    { p: hsAt([23, -HEAD_DROP], { armTo: PAR, torso: 181, head: 176, leg: [6.3, 6.3], foot: 8, scap: { up: 0.3 } }), move: 1.6, hold: 0.3 },
+  ],
+  props: [FLOOR, { kind: "wall", x: BACK_WALL, room: "left" }, PARS],
+});
+
 const flRaise = (lever: Pose): Frame[] => [
   { p: fl({ torso: 0, head: 0, arm: [0, 0], hand: 10, leg: [182, 182] }), hold: 0.5 },
   { p: lever, move: 1.3, hold: 2.4 },
@@ -367,7 +378,7 @@ export const DRAWN: Record<string, Drawn> = {
   HSU5: hspu(0, [FLOOR, HS_WALL]),
   HSU4b: hspu(0, [FLOOR, HS_WALL], {}, 1.6),
   // Hands up on parallettes, so the head goes down past them to the floor.
-  HSU6: hspu(0, [FLOOR, HS_WALL, PARS], {}, 1.6, PAR),
+  HSU6: hspuRaised(),
   HSU7: {
     frames: [
       { p: hsAt([0, W - 61.4]), hold: 0.8 },

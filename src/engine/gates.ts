@@ -1,5 +1,5 @@
 // Rule E4: readiness gates inform; they never block.
-import { isPassed } from "./progress";
+import { isEarned } from "./progress";
 import type { Gate, StepProgress } from "./types";
 
 export interface GateCondition {
@@ -29,7 +29,7 @@ export function evaluateGate(
 ): GateResult {
   const stepCond = (id: string): GateCondition => ({
     label: stepName(id),
-    met: isPassed(progress[id]),
+    met: isEarned(progress[id]),
     kind: "step",
     stepId: id,
   });

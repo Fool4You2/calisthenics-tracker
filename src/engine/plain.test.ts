@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { COACH_NOTES, mistakesFor, SKILL_MISTAKES, STEP_MISTAKES, WARMUP } from "../data/coach";
 import { SKILL_PLAIN, STEP_PLAIN } from "../data/plain";
 import { SKILLS } from "../data/skills";
-import { levelUpStatus, plainTarget, typedNumber, weekStreak, weightSummary } from "./plain";
+import { levelUpStatus, plainTarget, readAmounts, typedNumber, weekStreak, weightSummary } from "./plain";
 import type { Step } from "./types";
 
 const step = (over: Partial<Step>): Step => ({
@@ -126,5 +126,19 @@ describe("numbers typed into a box", () => {
   it("treats blank or unreadable text as not answered", () => {
     expect(typedNumber("  ")).toBeUndefined();
     expect(typedNumber("about ten")).toBeUndefined();
+  });
+});
+
+describe("amounts typed in for a step", () => {
+  const typed = (o: Partial<Parameters<typeof readAmounts>[0]> = {}) => readAmounts({ metric: "reps", sets: "3", target: "8", altTarget: "", minAddedPctBW: "", ...o });
+  it("reads a comma as a decimal point, in whole reps or seconds", () => {
+    expect(typed({ metric: "hold_s", target: "22,5" })).toEqual({ sets: 3, target: 23 });
+    expect(typed({ minAddedPctBW: "12,5", altTarget: "30" })).toEqual({ sets: 3, target: 8, minAddedPctBW: 12.5, altTarget: 30 });
+  });
+  it("says what's wrong instead of saving something it can't read", () => {
+    for (const bad of ["about ten", "5-6", "0", "-3", "Infinity", ""]) expect(typed({ target: bad }), bad).toHaveProperty("problem");
+    expect(typed({ sets: "x" })).toHaveProperty("problem");
+    expect(typed({ altTarget: "1:30" })).toHaveProperty("problem");
+    expect(typed({ metric: "check", target: "", sets: "" })).toEqual({ sets: 1, target: 1 });
   });
 });

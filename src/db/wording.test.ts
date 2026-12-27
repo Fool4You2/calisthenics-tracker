@@ -69,6 +69,26 @@ describe("plain-language wording on a device", () => {
     expect((await d.skills.get("HS"))!.steps.find((s) => s.id === "HS2")!.cues.join(" ")).toMatch(/to come down/i);
   });
 
+  it("replaces the wall handstand push-up tips that were there before", async () => {
+    const d = new TrackerDB("wording-hsu");
+    await ensureSeeded(d, "2026-12-14");
+    const before: Record<string, string[]> = {
+      HSU3: ["Lower onto a mat, then walk your feet down the wall to start again."],
+      HSU4: ["Start from a stack of mats, and take one away at a time."],
+      HSU4b: ["Take away the last mat, or leave a thin cushion under your head.", "Touch the floor lightly. Never rest your weight on your head."],
+      HSU5: ["Keep your elbows pointing back, not out to the sides.", "Lower slowly, touch lightly and push straight back up."],
+      HSU6: ["Hands on parallettes, so your head can go lower than your hands."],
+    };
+    const hsu = (await d.skills.get("HSU"))!;
+    await d.skills.update("HSU", { steps: hsu.steps.map((s) => (before[s.id] ? { ...s, cues: before[s.id] } : s)) });
+    await ensureSeeded(d, "2026-12-16");
+    const def = SKILLS.find((s) => s.id === "HSU")!;
+    for (const s of (await d.skills.get("HSU"))!.steps.filter((x) => before[x.id])) {
+      expect(s.cues, s.id).not.toEqual(before[s.id]);
+      expect(s.cues, s.id).toEqual(def.steps.find((x) => x.id === s.id)!.cues);
+    }
+  });
+
   it("leaves text the person wrote themselves alone", async () => {
     const d = await oldDevice("wording-edited");
     await ensureSeeded(d, "2026-12-16");

@@ -1,5 +1,5 @@
 // The end goal: the one big thing a person is training toward, and how far along they are.
-import { isPassed } from "./progress";
+import { isEarned, isPassed } from "./progress";
 import type { EndGoal, Skill, Step, StepProgress } from "./types";
 
 /** Handstand push-ups come in two kinds that are years apart, so they're separate goals. */
@@ -41,15 +41,15 @@ export function goalView(goal: EndGoal | undefined, skills: Skill[], progress: R
   const target = skill?.steps.find((s) => s.id === goal.stepId);
   if (!skill || !target) return undefined;
   const steps = required(skill).filter((s) => s.order <= target.order);
-  const reached = isPassed(progress[target.id]);
-  const next = reached ? undefined : steps.find((s) => !isPassed(progress[s.id]));
+  const reached = isEarned(progress[target.id]);
+  const next = reached ? undefined : steps.find((s) => !isPassed(progress[s.id])) ?? target;
   const missing = next && progress[next.id]?.status === "locked" ? next.requires.filter((id) => !isPassed(progress[id])) : [];
   const comesFirst = skills.filter((s) => s.id !== skill.id && s.steps.some((st) => !st.optional && missing.includes(st.id)));
   return {
     label: HSPU_KINDS.find((k) => k.stepId === target.id)?.label ?? skill.name.split(":")[0],
     skill,
     steps,
-    done: steps.filter((s) => isPassed(progress[s.id])).length,
+    done: steps.filter((s) => (s.id === target.id ? reached : isPassed(progress[s.id]))).length,
     next: comesFirst.length ? undefined : next,
     comesFirst,
     reached,

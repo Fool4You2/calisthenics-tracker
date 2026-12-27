@@ -1,7 +1,7 @@
 // Rules E5-E8: overload, deload, pain, regression. Pain handling is conservative guidance, not medical advice.
 import { addDays, daysBetween, toDay, weekStart } from "./dates";
 import { JOINTS, PAIN_WINDOW_DAYS, restOf } from "./pain";
-import { didHurt, easierStep, entryMeetsTarget, isHold, noneWorked } from "./progress";
+import { didHurt, goesDone, inGoes, easierStep, entryMeetsTarget, isHold, noneWorked } from "./progress";
 import { floorOf as leastOf } from "./workload";
 import type { Entry, Settings, Skill, Step, StepProgress } from "./types";
 
@@ -223,6 +223,7 @@ export function doneInFull(step: Step, entries: Entry[], bodyweightKg?: number):
 
 /** Less than half of what was asked, or no good set at all. */
 function fellFarShort(step: Step, e: Entry): boolean {
+  if (inGoes(step)) return goesDone(e.sets) < (e.plan ? e.plan.sets * e.plan.value : leastOf(step)) / 2 || !goesDone(e.sets);
   const best = (side?: "L" | "R") => Math.max(0, ...e.sets.filter((s) => s.clean && (!side || s.side === side)).map((s) => s.value));
   const sides = [...new Set(e.sets.map((s) => s.side))];
   const did = Math.min(...sides.map((s) => best(s)));

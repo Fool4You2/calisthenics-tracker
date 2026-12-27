@@ -37,6 +37,14 @@ describe("the end goal", () => {
     expect(v.next).toBeUndefined();
   });
 
+  it("isn't reached by skipping the last step", () => {
+    const done: Override[] = ["PL1", "PL2", "PL3", "PL4", "PL5"].map((stepId) => ({ stepId, status: "achieved" }));
+    const p = computeProgress(SKILLS, [], [...done, { stepId: "PL6", skipped: true }], { achieveAfterCleanSessions: 2 });
+    const v = goalView({ skillId: "PL", stepId: "PL6" }, SKILLS, p)!;
+    expect(v.reached).toBe(false);
+    expect(v.next?.id).toBe("PL6");
+  });
+
   it("names the skills to build first instead of sending a beginner to a locked step", () => {
     const start = goalView({ skillId: "OA", stepId: "OA11" }, SKILLS, progressWith())!;
     expect(start.next).toBeUndefined();

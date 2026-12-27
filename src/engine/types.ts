@@ -56,6 +56,8 @@ export interface Step {
   needs?: Equipment[];
   /** A smaller step on the way: it counts as done once anything that builds on it is done. */
   implied?: boolean;
+  /** Single goes with rest between them, so they add up over a session instead of having to be in a row. */
+  goes?: boolean;
   src: string;
 }
 
@@ -118,7 +120,7 @@ export interface StepProgress {
   cleanSessionsAtTarget: number;
   /** True when every non-optional requirement is achieved/maintained. */
   prereqsMet: boolean;
-  /** Marked skipped by the user (rule T8). Counts as passed for unlocking. */
+  /** Marked skipped by the user (rule T8). Counts as passed for unlocking, once everything before it is done. */
   skipped?: boolean;
 }
 

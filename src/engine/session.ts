@@ -5,7 +5,7 @@ import { hurtLately, JOINTS, PAIN_WINDOW_DAYS, restOf } from "./pain";
 import { easierStep, isPassed, nextUp } from "./progress";
 import type { DayKey, Dose, EndGoal, Entry, Equipment, Intensity, Joint, Settings, Skill, Step, StepProgress } from "./types";
 import { doneInFull, regressionSuggestions } from "./warnings";
-import { isEachSide, isHold } from "./progress";
+import { inGoes, isEachSide, isHold } from "./progress";
 import { workload, type Workload } from "./workload";
 
 /** Schedule value for a day whose session the app builds. */
@@ -35,6 +35,14 @@ const PAIN_LOADS: Record<Exclude<Joint, "other">, { slots: Slot[]; also: string[
   elbow: { slots: ["balance", "push", "pull"], also: ["CP", "HFL", "CO1", "CO2"] },
   shoulder: { slots: ["balance", "push", "pull"], also: ["CP", "HFL", "CO1", "CO2"] },
 };
+/**
+ * Moves that are hard on a joint for how easy they look: slow lowering, dips, and big or awkward pulls. They never stand in for
+ * a move that hurt that joint.
+ */
+const ARMS = ["PB4", "PB7", "DP1", "DP3", "DP4", "DP5", "OAP1", "OAP2", "OAP3", "OAP4", "OAP5", "MU1", "MU2", "MU3", "MU4", "MU5", "MU6", "MU7", "MU8", "HSU3", "PL2", "BL0b", "BL1", "BL2"];
+const ROUGH: Record<Exclude<Joint, "other">, string[]> = { wrist: ["PL2"], elbow: ARMS, shoulder: ARMS };
+const loadsJoint = (s: Step, j: Joint) =>
+  j !== "other" && (PAIN_LOADS[j].slots.includes(slotOf(s.skillId)) || PAIN_LOADS[j].also.includes(s.skillId) || PAIN_LOADS[j].also.includes(s.id));
 /** Head down, body weight above it: what a sore neck, a sore back or dizziness in one of these says about the others. */
 const isUpsideDown = (s: Step) => ["HS", "PR", "OA", "HSU"].includes(s.skillId) || s.id === "AB3";
 
@@ -128,7 +136,10 @@ export interface PainRules {
   resting: Joint[];
   /** Loads a resting joint, or is the kind of move that hurt badly: not today, in any form. */
   barred: (step: Step) => boolean;
-  /** The moves that hurt lately among this one and everything it builds on. Any of them means: something easier. */
+  /**
+   * The moves that hurt lately and say something about this one: itself, what it builds on for the same muscles or joint, and
+   * for moves that are rough on a joint, anything that hurt that joint. Any of them means: something easier.
+   */
   hurt: (step: Step) => Step[];
 }
 
@@ -164,7 +175,15 @@ export function painRules(skills: Skill[], entries: Entry[], today: string): Pai
       stepById.get(id)?.requires.forEach(visit);
     };
     visit(step.id);
-    return [...seen].filter((id) => lately.has(id)).map((id) => stepById.get(id)!);
+    const joints = (id: string) => lately.get(id)!.pain!.filter((p) => p.level >= 2).map((p) => p.joint);
+    return [...lately.keys()].map((id) => stepById.get(id)).filter((h): h is Step => {
+      if (!h) return false;
+      if (slotOf(h.skillId) === slotOf(step.skillId)) {
+        if (seen.has(h.id)) return true;
+        // A stomach exercise that hurt says nothing about a handstand, even though the handstand builds on it.
+      } else if (slotOf(h.skillId) === "core") return false;
+      return joints(h.id).some((j) => j !== "other" && loadsJoint(h, j) && ((seen.has(h.id) && loadsJoint(step, j)) || ROUGH[j].includes(step.id)));
+    });
   };
   return { resting, barred, hurt };
 }
@@ -243,6 +262,11 @@ export function buildSession(input: SessionInput): Session {
   if (settings.endGoal && "stepId" in settings.endGoal) pathTo(settings.endGoal.stepId, stepById, progress).forEach((s) => add(s, "goal"));
   const focus = skillById.get(settings.focusSkillId);
   if (focus?.active) nextOn(focus).forEach((s) => add(s, "focus"));
+  // While the main skill waits for something else, like stronger stomach muscles, keep practising it on the hardest step they've done.
+  if (focus?.active && !nextOn(focus).some((s) => s.skillId === focus.id)) {
+    const keep = focus.steps.filter((s) => isPassed(progress[s.id]) && progress[s.id].prereqsMet && !progress[s.id].skipped && s.metric !== "check" && doable(s)).at(-1);
+    if (keep) add(keep, "focus");
+  }
   // Rotate the rest, so several skills of one kind take turns between sessions.
   const done = new Set(entries.filter((e) => toDay(e.date) < today).map((e) => toDay(e.date))).size;
   const others = skills.filter((s) => s.active && s.id !== focus?.id && s.priority !== "maintenance");
@@ -278,8 +302,15 @@ export function buildSession(input: SessionInput): Session {
   const chosen: typeof picks = [];
   const firsts = SLOTS.flatMap((slot) => picks.filter((p) => p.slot === slot).slice(0, 1));
   const rank: Record<Why, number> = { goal: 0, stepBack: 1, swap: 1, makesUp: 1, focus: 1, training: 2, noEquipment: 2, balance: 2 };
+  // When there isn't room for everything, the muscles that have waited longest go first.
+  const lastDay = new Map<Slot, string>();
+  for (const e of entries) {
+    const [skill, day] = [stepById.get(e.stepId)?.skillId, toDay(e.date)];
+    if (skill && day < today && day > (lastDay.get(slotOf(skill)) ?? "")) lastDay.set(slotOf(skill), day);
+  }
+  const waited = (p: (typeof picks)[number]) => lastDay.get(p.slot) ?? "";
   const turn = (p: (typeof picks)[number]) => (SLOTS.indexOf(p.slot) + done) % SLOTS.length;
-  for (const p of [...firsts].sort((a, b) => rank[a.why] - rank[b.why] || turn(a) - turn(b))) if (chosen.length < size) chosen.push(p);
+  for (const p of [...firsts].sort((a, b) => rank[a.why] - rank[b.why] || waited(a).localeCompare(waited(b)) || turn(a) - turn(b))) if (chosen.length < size) chosen.push(p);
   const perSlot = (slot: Slot) => chosen.filter((c) => c.slot === slot).length;
   for (const p of picks) if (chosen.length < size && !chosen.includes(p) && perSlot(p.slot) < 2) chosen.push(p);
   // Hard days without other skills to add get chair dips and the like.
@@ -314,7 +345,7 @@ export function buildSession(input: SessionInput): Session {
       const w = workload(p.step, entries, { intensity, today, best: progress[p.step.id]?.best, easyWeek: input.easyWeek, bodyweightKg: input.bodyweightKg, keepUp: isPassed(progress[p.step.id]) });
       const near = around?.yesterday.includes(p.slot) ? "yesterday" : around?.tomorrow.includes(p.slot) ? "tomorrow" : undefined;
       // One set less, but never below what it takes to finish the step.
-      const least = w.value >= p.step.target ? Math.max(2, p.step.sets ?? 1) : 2;
+      const least = inGoes(p.step) ? (w.sets >= p.step.target ? w.sets : 2) : w.value >= p.step.target ? Math.max(2, p.step.sets ?? 1) : 2;
       if (!near || input.easyWeek || w.sets <= least) return { ...p, ...w };
       return { ...p, ...w, sets: w.sets - 1, eased: near };
     });
@@ -385,7 +416,7 @@ export function whyText(item: Pick<SessionItem, "why" | "waitingFor" | "slot">, 
     case "focus": return "Part of your main skill";
     case "training": return "A skill you're training";
     case "makesUp": return "Makes up for the workout this day replaced";
-    case "stepBack": return "One step easier for now, because the harder one hurt or your form broke";
+    case "stepBack": return "Something easier for now, because the harder one hurt or was too much";
     case "swap": return "The easier one you picked. Finish it in full and the harder one comes back";
     case "noEquipment": return `Keeps you strong until you have ${(item.waitingFor?.needs ?? []).map((e) => equipment[e].toLowerCase()).join(" or ") || "the equipment for the next step"}`;
     case "balance": return { balance: "Keeps your balance sharp", push: "Keeps your pushing strong", pull: "Keeps your pulling strong", legs: "Keeps your legs strong", core: "Keeps your middle strong" }[item.slot];
@@ -402,9 +433,9 @@ export const easedText = (item: Pick<SessionItem, "eased" | "slot">): string | u
 export function changeText(item: Pick<SessionItem, "change" | "last" | "value">): string | undefined {
   switch (item.change) {
     case "up": return `Up from ${item.last} last time`;
-    case "down": return `Down from ${item.last}, so your form can catch up`;
+    case "down": return `Down from ${item.last}, because last time was too much`;
     case "same": return "Same as last time";
-    case "break": return "Eased off after your break";
+    case "break": return "Eased off, as it's been a while";
     case "easyWeek": return "Less than usual: it's your easy week";
     default: return undefined;
   }

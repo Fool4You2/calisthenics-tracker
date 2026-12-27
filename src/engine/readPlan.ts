@@ -30,14 +30,23 @@ const UPPER: Muscle[] = ["chest", "shoulders", "triceps", "back", "biceps"];
 /** Names of whole workouts. */
 const SPLITS: [string, Muscle[]][] = [
   ["full body", ["chest", "shoulders", "back", "legs", "core"]], ["whole body", ["chest", "shoulders", "back", "legs", "core"]], ["total body", ["chest", "shoulders", "back", "legs", "core"]],
+  ["fullbody", ["chest", "shoulders", "back", "legs", "core"]], ["fbw", ["chest", "shoulders", "back", "legs", "core"]],
   ["push", ["chest", "shoulders", "triceps"]], ["pull", ["back", "biceps"]], ["upper", UPPER], ["lower", ["legs"]], ["legs", ["legs"]], ["leg", ["legs"]],
 ];
 /** Names of body parts. */
 const PARTS: [string, Muscle[]][] = [
   ["chest", ["chest"]], ["pecs", ["chest"]], ["shoulders", ["shoulders"]], ["shoulder", ["shoulders"]], ["delts", ["shoulders"]], ["triceps", ["triceps"]], ["tricep", ["triceps"]], ["back", ["back"]], ["lats", ["back"]], ["traps", ["back"]],
   ["biceps", ["biceps"]], ["bicep", ["biceps"]], ["arms", ["biceps", "triceps"]], ["glutes", ["legs"]], ["quads", ["legs"]], ["hamstrings", ["legs"]], ["calves", ["legs"]], ["abs", ["core"]], ["core", ["core"]], ["cardio", ["cardio"]], ["conditioning", ["cardio"]],
+  // The short forms people write on their plans.
+  ["pec", ["chest"]], ["delt", ["shoulders"]], ["tri", ["triceps"]], ["bi", ["biceps"]], ["lat", ["back"]], ["trap", ["back"]], ["arm", ["biceps", "triceps"]],
+  ["glute", ["legs"]], ["quad", ["legs"]], ["hamstring", ["legs"]], ["ham", ["legs"]], ["calf", ["legs"]], ["ab", ["core"]],
 ];
-const FILLER = new Set(["day", "workout", "session", "body", "and", "a", "b", "c", "the", "training", "focus", "heavy", "light", "strength", "hypertrophy", "routine", "split", "or"]);
+const FILLER = new Set(["day", "workout", "session", "body", "and", "a", "b", "c", "the", "training", "focus", "heavy", "light", "strength", "hypertrophy", "routine", "split", "or",
+  "power", "volume", "emphasis", "min", "mins", "minute", "minutes", "hour", "hours", "hr", "hrs", "am", "pm"]);
+/** Words that make a line mean a day off, when there's nothing else in it. */
+const OFF = new Set(["rest", "off", "recovery"]);
+const OFF_FILLER = new Set(["day", "days", "active", "complete", "full", "total"]);
+const isOff = (line: string[]) => line.some((w) => OFF.has(w)) && line.every((w) => OFF.has(w) || OFF_FILLER.has(w));
 
 const DAY_WORDS: Record<DayKey, string[]> = {
   Mon: ["mon", "monday", "mondays"], Tue: ["tue", "tues", "tuesday", "tuesdays"], Wed: ["wed", "weds", "wednesday", "wednesdays"], Thu: ["thu", "thur", "thurs", "thursday", "thursdays"],
@@ -63,14 +72,17 @@ const has = (line: string[], name: string) => {
 };
 
 const exerciseIn = (line: string[]) => EXERCISES.find(([name]) => has(line, name));
-/** Muscles named by a heading such as "Chest and triceps" or "Leg day", or nothing if the line says anything else. */
-function heading(line: string[]): { muscles: Muscle[]; split: boolean } | undefined {
-  const words = line.filter((w) => !FILLER.has(w) && !/^\d+$/.test(w));
+/**
+ * Muscles named by a heading such as "Chest and triceps" or "Leg day", or nothing if the line says anything else.
+ * Right beside a day (`beside`) a word it doesn't know is fine: "Legs (quad focus)", "Chest + sauna".
+ */
+function heading(line: string[], beside = false): { muscles: Muscle[]; split: boolean } | undefined {
+  const words = line.filter((w) => !FILLER.has(w) && !/^\d+(m|min|mins|h|hr|hrs)?$/.test(w));
   if (!words.length || words.length > 6) return undefined;
   const split = SPLITS.filter(([n]) => has(line, n));
   const parts = PARTS.filter(([n]) => has(line, n));
   const known = new Set([...split, ...parts].flatMap(([n]) => n.split(" ")));
-  if (!known.size || words.some((w) => ![...known].some((k) => same(w, k)))) return undefined;
+  if (!known.size || !beside && words.some((w) => ![...known].some((k) => same(w, k)))) return undefined;
   return { muscles: [...new Set([...split, ...parts].flatMap(([, m]) => m))], split: split.length > 0 || line.includes("day") || line.includes("workout") };
 }
 
@@ -183,34 +195,37 @@ export function missedDays(words: Word[]): { y0: number; y1: number } | undefine
   return top > tall * 1.5 ? { y0: Math.max(0, top - tall * 5), y1: top - tall * 0.2 } : undefined;
 }
 
-interface Block { days: DayKey[]; number?: number; name?: string; muscles: Set<Muscle>; exercises: string[]; rest: boolean }
+interface Block { days: DayKey[]; number?: number; name?: string; /** Text for this day that made no sense, to use as its name if nothing else does. */ odd?: string; muscles: Set<Muscle>; exercises: string[]; rest: boolean }
 const block = (days: DayKey[] = [], number?: number): Block => ({ days, number, muscles: new Set(), exercises: [], rest: false });
 
+/** "60 min", "(1 hour)": how long it takes, not what it is. */
+const TIME = /[-–,]?\s*\(?\b\d+\s*(m|mins?|minutes?|h|hrs?|hours?)\b\.?\)?/gi;
 const tidy = (text: string) => text.replace(/^[^A-Za-z0-9]+/, "").replace(/^\d{1,2}[.):]\s*/, "").replace(/[|_~•]+/g, " ").replace(/\s+/g, " ").replace(/[^\w)%]+$/, "")
   .replace(/\s+\d{1,2}\s*[x×]$/i, "").trim().slice(0, 60); // "4 x" with the second number unread says nothing
 
-/** Add one line of text to a workout. */
-function take(b: Block, words: Word[]) {
+/** Add one line of text to a workout. `beside`: it's right next to the day, or in the day's own column. */
+function take(b: Block, words: Word[], beside = false) {
   const text = words.map((w) => w.text).join(" ");
   const line = tokens(text);
   if (!line.length) return;
-  if (line.includes("rest") && line.length <= 3 && !line.some((t) => /\d/.test(t))) {
+  if (isOff(line)) {
     b.rest = true;
     return;
   }
-  const title = heading(line);
+  const amounts = /\d\s*[x×*]\s*\d/i.test(text);
+  const title = heading(line, beside && !amounts && !exerciseIn(line));
   if (title) {
     title.muscles.forEach((m) => b.muscles.add(m));
-    if (!b.name && !b.exercises.length) b.name = tidy(text);
+    if (!b.name && !b.exercises.length) b.name = tidy(text.replace(TIME, " "));
     return;
   }
   const known = exerciseIn(line);
   if (known) known[1].forEach((m) => b.muscles.add(m));
   // Something with sets and reps is an exercise even when its name is new to the app.
-  if (known || (/\d\s*[x×*]\s*\d/i.test(text) && /[a-z]{4}/i.test(text))) {
+  if (known || (amounts && /[a-z]{4}/i.test(text))) {
     const name = tidy(text);
     if (name && !b.exercises.includes(name)) b.exercises.push(name);
-  }
+  } else if (beside && /[a-z]{3}/i.test(text)) b.odd ??= tidy(text);
 }
 
 function readPhoto(words: Word[]): Block[] {
@@ -231,7 +246,7 @@ function readPhoto(words: Word[]): Block[] {
         const off = cols.map((c) => Math.min(Math.abs(c.x0 - x0), Math.abs(c.x - mid)));
         mine[off.indexOf(Math.min(...off))].push(...p);
       }
-      cols.forEach((c, k) => linesOf(mine[k]).forEach((l) => take(c.b, l)));
+      cols.forEach((c, k) => linesOf(mine[k]).forEach((l) => take(c.b, l, true)));
       below = [];
     };
     lines.forEach((l, i) => {
@@ -258,7 +273,7 @@ function readPhoto(words: Word[]): Block[] {
       const y = (l[0].y0 + l[0].y1) / 2;
       const own = labelled.findIndex((x) => x.i === i);
       const at = own >= 0 ? own : beside ? nearest(labelled.map((x) => x.y), y) : labelled.filter((x) => x.i < i).length - 1;
-      take(out[at] ?? missed, own >= 0 ? l.slice(labelled[own].label.words) : l);
+      take(out[at] ?? missed, own >= 0 ? l.slice(labelled[own].label.words) : l, own >= 0);
     });
     if (!missed.exercises.length) return out;
     // The name of the whole plan isn't this workout's name.
@@ -309,11 +324,16 @@ export interface ReadResult {
   workouts: OtherWorkout[];
   /** The plan didn't say which weekdays, so these are only a suggestion. */
   guessedDays: boolean;
+  /** Days that are on the plan but had nothing under them that could be read, and don't say "rest". */
+  unread: DayKey[];
 }
 
 /** Everything found in a set of photos, put together into one week. */
 export function readPlan(photos: Word[][]): ReadResult {
-  const found = photos.flatMap(readPhoto).filter((b) => !(b.rest && !b.exercises.length) && (b.exercises.length || b.muscles.size));
+  const all = photos.flatMap(readPhoto);
+  // A day with only words the app doesn't know, like "Yoga", is still a workout, for the person to say what it trains.
+  for (const b of all) if (b.days.length && !b.rest && !b.exercises.length && !b.muscles.size) b.name = b.odd;
+  const found = all.filter((b) => !(b.rest && !b.exercises.length) && (b.exercises.length || b.muscles.size || b.name));
   const merged: Block[] = [];
   for (const b of found) {
     // The same day in two photos is one workout.
@@ -337,5 +357,7 @@ export function readPlan(photos: Word[][]): ReadResult {
     return { id: `w${i + 1}`, name: b.name || nameFor(muscles), days: DAYS.filter((d) => b.days.includes(d)), muscles, exercises: b.exercises.slice(0, 20) };
   });
   workouts.sort((a, b) => DAYS.indexOf(a.days[0]) - DAYS.indexOf(b.days[0]));
-  return { workouts, guessedDays: loose.length > 0 };
+  const known = new Set([...workouts, ...all.filter((b) => b.rest)].flatMap((b) => b.days));
+  const unread = DAYS.filter((d) => !known.has(d) && all.some((b) => b.days.includes(d)));
+  return { workouts, guessedDays: loose.length > 0, unread };
 }

@@ -53,6 +53,18 @@ describe("new built-in steps on a device that already has data", () => {
     expect(await d.entries.count()).toBe(1);
     expect((await d.overrides.get("CP1"))?.status).toBe("achieved");
   });
+  it("mends amounts that were saved as something unreadable, and says which steps are single goes", async () => {
+    const d = await oldDevice("lib-mend");
+    const sq = SKILLS.find((s) => s.id === "SQ")!, pr = (await d.skills.get("PR"))!;
+    await d.skills.put({ ...structuredClone(sq), steps: sq.steps.map((t, i) => ({ ...t, target: [NaN, null as never, 0, 7][i], sets: [NaN, 3, null as never, 5][i], altTarget: [NaN, null as never, undefined, 20][i] })) });
+    await d.skills.put({ ...pr, steps: pr.steps.map(({ goes: _g, ...t }) => t) });
+    await ensureSeeded(d, "2026-12-22");
+    const now = (await d.skills.get("SQ"))!.steps;
+    expect(now.map((t) => t.target)).toEqual([...sq.steps.slice(0, 3).map((t) => t.target), 7]);
+    expect(now.map((t) => t.sets)).toEqual([3, 3, 3, 5]);
+    expect(now.map((t) => t.altTarget)).toEqual([undefined, undefined, undefined, 20]);
+    expect((await d.skills.get("PR"))!.steps.find((t) => t.id === "PR4")!.goes).toBe(true);
+  });
   it("changes nothing the second time", async () => {
     const d = await oldDevice("lib-twice");
     await ensureSeeded(d, "2026-12-22");

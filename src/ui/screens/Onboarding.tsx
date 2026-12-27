@@ -60,6 +60,7 @@ export function OnboardingScreen() {
   const [workouts, setWorkouts] = useState(settings.otherWorkouts ?? []);
   const [found, setFound] = useState<boolean>(); // whether the photos had workouts in them
   const [guessedDays, setGuessedDays] = useState(false);
+  const [unread, setUnread] = useState<DayKey[]>([]);
   /** Days for calisthenics, for people with other workouts. Nothing is picked for them. */
   const [chosen, setChosen] = useState<DayKey[]>(settings.otherWorkouts?.length ? DAYS.filter((d) => settings.schedule[d] === AUTO) : []);
   const [equipment, setEquipment] = useState(settings.equipment);
@@ -101,6 +102,7 @@ export function OnboardingScreen() {
         setFound(r.workouts.length > 0);
         setWorkouts(r.workouts.length ? r.workouts : [blankWorkout([])]);
         setGuessedDays(r.guessedDays);
+        setUnread(r.unread);
         setReadFrom(key);
       } else if (!workouts.length) setWorkouts([blankWorkout([])]);
       import("../readPhotos").then((m) => m.closeReader());
@@ -206,7 +208,7 @@ export function OnboardingScreen() {
               : settings.otherWorkouts?.length ? "These are the workouts you gave last time. Change anything that's different now."
               : "Add each workout you do in a normal week, with its days and what it trains."}
           </p>
-          <PlanEditor workouts={workouts} onChange={setWorkouts} guessedDays={guessedDays} />
+          <PlanEditor workouts={workouts} onChange={setWorkouts} guessedDays={guessedDays} unread={unread} />
         </div>
       )}
 
