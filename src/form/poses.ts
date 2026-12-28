@@ -126,7 +126,7 @@ const hspu = (floorY: number, props: Prop[], o: Partial<Pose> = {}, slow = 1.3, 
 });
 
 /** With the hands on parallettes: back to the wall, heels resting on it, as raised hands can't walk in or out. */
-const BACK_WALL = 39;
+const BACK_WALL = 40.5;
 const hspuRaised = (): Drawn => ({
   frames: [
     { p: hsAt([0, PAR[1] - 61.3], { armTo: PAR, torso: 192, leg: [15.5, 15.5], foot: 17 }), hold: 0.6 },
@@ -239,8 +239,8 @@ export const DRAWN: Record<string, Drawn> = {
   // ---------------- Handstand ----------------
   HS0: { frames: hold(VEE), props: [FLOOR] },
   HS0b: {
-    frames: hold({ anchor: "wrist", at: [0, W], torso: 100, head: 110, arm: [180, 180], hand: 90, leg: [280, 280], foot: 0 }),
-    props: [FLOOR, { kind: "wall", x: -135.5, room: "right" }],
+    frames: hold({ anchor: "wrist", at: [0, W], torso: 100, head: 110, arm: [180, 180], hand: 90, leg: [280, 280], foot: 180 }),
+    props: [FLOOR, { kind: "wall", x: -142.7, room: "right" }],
   },
   HS1: {
     frames: [

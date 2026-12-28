@@ -5,6 +5,7 @@ import { AppDataProvider } from "./data";
 import { href, useRoute } from "./router";
 import { BodyScreen } from "./screens/Body";
 import { GoalsScreen } from "./screens/Goals";
+import { HomePage } from "./screens/Home";
 import { LoggerScreen } from "./screens/Logger";
 import { FormGuideScreen } from "./screens/FormGuide";
 import { CoachScreen, MoreScreen, WordsScreen } from "./screens/More";
@@ -13,11 +14,10 @@ import { ProgressScreen } from "./screens/Progress";
 import { SettingsScreen } from "./screens/Settings";
 import { SkillDetailScreen } from "./screens/SkillDetail";
 import { SkillsScreen } from "./screens/Skills";
-import { TodayScreen } from "./screens/Today";
 import { WelcomeScreen } from "./screens/Welcome";
 
 const TABS = [
-  { path: "/", match: ["", "today"], label: "Today", icon: "M4 11.5 12 5l8 6.5V20h-5v-5h-6v5H4z" },
+  { path: "/", match: ["", "home", "today"], label: "Home", icon: "M4 11.5 12 5l8 6.5V20h-5v-5h-6v5H4z" },
   { path: "/skills", match: ["skills", "skill"], label: "Skills", icon: "M6 21V3M18 21V3M6 7h12M6 12h12M6 17h12" },
   { path: "/log", match: ["log"], label: "Train", icon: "M12 5v14M5 12h14" },
   { path: "/goals", match: ["goals"], label: "Goals", icon: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-5a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z" },
@@ -54,7 +54,7 @@ function Shell() {
     case "form": screen = <FormGuideScreen />; break;
     case "welcome": screen = <WelcomeScreen />; break;
     case "onboarding": screen = <OnboardingScreen />; break;
-    default: screen = <TodayScreen />;
+    default: screen = <HomePage />;
   }
 
   return (

@@ -5,7 +5,9 @@ import { db, resetAll } from "../../db/db";
 import { exportData, importData } from "../../db/backup";
 import { DAYS, type Equipment, type SessionTemplate, type TemplateItem } from "../../engine/types";
 import { goalView } from "../../engine/goal";
-import { saveSettings, updateSkill } from "../actions";
+import { countDays } from "../../engine/week";
+import { logBodyweight, saveSettings, setTrackAll, updateSkill } from "../actions";
+import { TrackChoice } from "../components/TrackChoice";
 import { Button, ConfirmSheet, cx, Field, IntensityPicker, LinkButton, Page, Panel, Section } from "../components/ui";
 import { stepLabel, useApp } from "../data";
 import { href } from "../router";
@@ -88,19 +90,20 @@ export function SettingsScreen({ section }: { section?: string }) {
       </Section>
 
       <Section title="Goals" className="scroll-mt-20">
-        <span id="s-goals" />
+        <span id="s-goals" className="block scroll-mt-32" />
         <Panel>
           <p className="mb-1 text-sm font-500 text-mute">Your end goal</p>
-          <div className="mb-4 flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-3">
             <span className="min-w-0 break-words font-600">{goalView(settings.endGoal, data.skills, data.progress)?.label ?? "Not chosen yet"}</span>
             <LinkButton to="/goals" className="shrink-0">{settings.endGoal ? "Change" : "Choose"}</LinkButton>
           </div>
-          <NumberSetting label="Goal body weight (kg)" value={settings.targetWeightKg} min={30} onSave={(n) => saveSettings({ targetWeightKg: n })} onClear={() => saveSettings({ targetWeightKg: undefined })} />
         </Panel>
       </Section>
 
+      <BodyweightSection />
+
       <Section title="Equipment">
-        <span id="s-equipment" />
+        <span id="s-equipment" className="block scroll-mt-32" />
         <Panel>
           <p className="mb-2 text-sm text-mute">Skills that need rings or a pole stay switched off until you say you have them.</p>
           {(Object.keys(EQUIPMENT_LABELS) as Equipment[]).map((k) => {
@@ -108,7 +111,7 @@ export function SettingsScreen({ section }: { section?: string }) {
             return (
               <div key={k} className="flex min-h-12 items-center justify-between gap-2">
                 <span>{EQUIPMENT_LABELS[k]}</span>
-                <div className="flex overflow-hidden rounded-xl border border-line" role="radiogroup" aria-label={EQUIPMENT_LABELS[k]}>
+                <div className="flex shrink-0 overflow-hidden rounded-xl border border-line" role="radiogroup" aria-label={EQUIPMENT_LABELS[k]}>
                   {([["Yes", true], ["No", false], ["Unsure", null]] as const).map(([label, val]) => (
                     <button
                       key={label}
@@ -127,7 +130,14 @@ export function SettingsScreen({ section }: { section?: string }) {
         </Panel>
       </Section>
 
-      <Section title="Your week">
+      <Section title="Your week" className="scroll-mt-20">
+        <span id="s-week" className="block scroll-mt-32" />
+        {countDays(settings, []).own > 0 && (
+          <Panel className="mb-3">
+            <p className="mb-3 font-600">Which workouts should your week count?</p>
+            <TrackChoice schedule={settings.schedule} plans={data.templates.map((t) => t.id)} value={settings.trackAll} onChange={setTrackAll} />
+          </Panel>
+        )}
         <Panel>
           {DAYS.map((d) => (
             <div key={d} className="mb-2 flex items-center gap-3">
@@ -151,14 +161,14 @@ export function SettingsScreen({ section }: { section?: string }) {
         {data.templates.map((t) => <TemplateEditor key={t.id} template={t} />)}
         <Button
           className="w-full"
-          onClick={() => db.templates.put({ id: `own_${Date.now()}`, name: `My plan ${data.templates.length + 1}`, duration: "", items: [{ block: "Warm-up", exercise: "Wrist warm-up", prescription: "5 minutes", habitId: "PREP1" }] })}
+          onClick={() => db.templates.put({ id: `own_${Date.now()}`, name: `My plan ${data.templates.length + 1}`, duration: "", items: [{ block: "Warm-up", exercise: "Full-body warm-up", prescription: "10 minutes" }, { block: "Warm-up", exercise: "Wrist warm-up", prescription: "5 minutes", habitId: "PREP1" }] })}
         >
           Make my own plan
         </Button>
       </Section>
 
       <Section title="Step targets">
-        <span id="s-criteria" />
+        <span id="s-criteria" className="block scroll-mt-32" />
         <Panel>
           <p className="mb-3 text-sm text-mute">Open a skill, tap a step, then "Change this step" to change its target, sets, tips, or whether the step can be skipped.</p>
           <ul className="grid grid-cols-2 gap-2">
@@ -183,6 +193,38 @@ export function SettingsScreen({ section }: { section?: string }) {
 }
 
 const BLOCKS: TemplateItem["block"][] = ["Warm-up", "Skills", "Strength", "Core", "Mobility"];
+
+function BodyweightSection() {
+  const { bodyweightKg, settings } = useApp();
+  const [kg, setKg] = useState("");
+  const [note, setNote] = useState<{ ok: boolean; text: string }>();
+  return (
+    <Section title="Bodyweight" aside={bodyweightKg ? `Latest ${bodyweightKg} kg` : undefined}>
+      <span id="s-weight" className="block scroll-mt-32" />
+      <Panel>
+        <form
+          className="flex gap-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const n = Number(kg.replace(",", "."));
+            if (!n || n < 25 || n > 250) return setNote({ ok: false, text: "Type your weight in kg, between 25 and 250." });
+            await logBodyweight(n);
+            setKg("");
+            setNote({ ok: true, text: "Weight saved." });
+          }}
+        >
+          <input inputMode="decimal" placeholder="Today's weight in kg" value={kg} onChange={(e) => { setKg(e.target.value); setNote(undefined); }} aria-label="Today's bodyweight in kg" />
+          <Button type="submit" className="shrink-0">Save weight</Button>
+        </form>
+        {note && <p role="status" className={cx("mt-1 text-sm", note.ok ? "text-sage" : "text-coral")}>{note.text}</p>}
+        <div className="mt-4">
+          <NumberSetting label="Goal body weight (kg)" value={settings.targetWeightKg} min={30} onSave={(n) => saveSettings({ targetWeightKg: n })} onClear={() => saveSettings({ targetWeightKg: undefined })} />
+        </div>
+        <LinkButton to="/body" className="w-full">See your chart and past weights</LinkButton>
+      </Panel>
+    </Section>
+  );
+}
 
 function TemplateEditor({ template }: { template: SessionTemplate }) {
   const data = useApp();
@@ -297,7 +339,7 @@ function DataSection() {
 
   return (
     <Section title="Backup and data">
-      <span id="s-data" />
+      <span id="s-data" className="block scroll-mt-32" />
       <Panel>
         <p className="mb-3 text-sm text-mute">
           Your data lives only on this device: {data.entries.length} sessions, {data.body.length} weigh-ins. Export a backup regularly, and before deleting the app.

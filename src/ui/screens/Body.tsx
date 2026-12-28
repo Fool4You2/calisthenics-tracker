@@ -63,7 +63,7 @@ export function BodyScreen() {
         ) : (
           <p className="text-sm text-mute">
             {!bodyweightKg && "Save your weight below to start tracking it. "}
-            {!goalKg && <>Want to gain or lose weight? <a className="underline" href={href("/settings/goals")}>Set a goal weight in Settings</a>.</>}
+            {!goalKg && <>Want to gain or lose weight? <a className="underline" href={href("/settings/weight")}>Set a goal weight in Settings</a>.</>}
           </p>
         )}
       </div>

@@ -46,6 +46,8 @@ export const db = new TrackerDB();
 export const KV_SETTINGS = "settings";
 export const KV_PROFILE = "profile";
 export const KV_GATE_MANUAL = "gateManual";
+/** Days (YYYY-MM-DD) someone ticked off a workout of their own. */
+export const KV_OWN_DONE = "ownDone";
 
 export async function getKV<T>(key: string, d: TrackerDB = db): Promise<T | undefined> {
   return (await d.kv.get(key))?.value as T | undefined;

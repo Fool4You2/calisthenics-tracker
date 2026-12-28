@@ -9,7 +9,7 @@ const TIP = { contentStyle: { background: "#1c1c1c", border: "1px solid #2b2b2b"
 
 export function ProgressScreen({ stepId }: { stepId?: string }) {
   const data = useApp();
-  const { entries, habitLogs, today, skills } = data;
+  const { entries, habitLogs, today, skills, settings } = data;
 
   // An exercise stopped by pain before the first set has nothing to show here.
   const loggedSteps = [...new Set(entries.filter((e) => e.sets.length).map((e) => e.stepId))];
@@ -37,6 +37,7 @@ export function ProgressScreen({ stepId }: { stepId?: string }) {
 
   // Consistency: last 12 weeks, Monday-first.
   const trained = new Set(entries.map((e) => toDay(e.date)));
+  const own = new Set(settings.trackAll ? data.ownDone.filter((d) => !trained.has(d)) : []);
   const practiced = new Set(habitLogs.filter((h) => h.habitId === "PREP2").map((h) => h.day));
   const calStart = addDays(thisWeek, -7 * 11);
   const days = Array.from({ length: 84 }, (_, i) => addDays(calStart, i));
@@ -54,7 +55,7 @@ export function ProgressScreen({ stepId }: { stepId?: string }) {
     .filter((r) => r.best > 0)
     .sort((a, b) => b.on.localeCompare(a.on));
 
-  if (!entries.length && !habitLogs.length) {
+  if (!entries.length && !habitLogs.length && !own.size) {
     return (
       <Page title="Progress" back="/more">
         <p className="text-mute">Log your first session, and your personal bests, how much you train each week and your training calendar will show up here.</p>
@@ -110,7 +111,7 @@ export function ProgressScreen({ stepId }: { stepId?: string }) {
       </Section>
 
       <Section title="How often you train" aside="Last 12 weeks">
-        <div className="grid grid-flow-col grid-rows-7 gap-1" role="img" aria-label={`Trained on ${days.filter((d) => trained.has(d)).length} of the last 84 days`}>
+        <div className="grid grid-flow-col grid-rows-7 gap-1" role="img" aria-label={`Trained on ${days.filter((d) => trained.has(d) || own.has(d)).length} of the last 84 days`}>
           {days.map((d) => {
             const t = trained.has(d);
             const p = practiced.has(d);
@@ -118,13 +119,14 @@ export function ProgressScreen({ stepId }: { stepId?: string }) {
               <span
                 key={d}
                 title={fmtDate(d)}
-                className={cx("aspect-square rounded-[3px]", d > today ? "bg-transparent" : t ? "bg-amber" : p ? "bg-amber/35" : "bg-surface", d === today && "ring-1 ring-chalk")}
+                className={cx("aspect-square rounded-[3px]", d > today ? "bg-transparent" : t ? "bg-amber" : own.has(d) ? "bg-sage" : p ? "bg-amber/35" : "bg-surface", d === today && "ring-1 ring-chalk")}
               />
             );
           })}
         </div>
-        <p className="mt-2 flex gap-4 text-xs text-mute">
+        <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-mute">
           <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-amber" /> Session logged</span>
+          {settings.trackAll && <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-sage" /> Your own workout</span>}
           <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-amber/35" /> Handstand practice only</span>
         </p>
       </Section>

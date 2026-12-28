@@ -138,6 +138,21 @@ describe.skipIf(!HAVE_MODEL)("posing the 3D body", () => {
     }
   }, 60_000);
 
+  it("rests on the wall without sinking into it, in every position of every move", () => {
+    const deepest: Record<string, number> = {};
+    for (const { id, anim, body: b } of poses) {
+      const wall = anim.props.find((p) => p.kind === "wall");
+      if (wall?.kind !== "wall") continue;
+      const holds = holdsFor(b, anim.props);
+      const out = skinned(poseRig(b, { wide: anim.view === "front", hold: holds.hold, grips: holds.grips, sure: holds.sure }));
+      let gap = Infinity;
+      for (let i = 0; i < out.length; i += 3) gap = Math.min(gap, wall.room === "right" ? out[i] - wall.x : wall.x - out[i]);
+      deepest[id] = Math.min(deepest[id] ?? Infinity, Math.round(gap * 10) / 10);
+    }
+    expect(Object.entries(deepest).filter(([, gap]) => gap < -1.6)).toEqual([]);
+    expect(deepest["HS0b#0"], "feet on the wall").toBeLessThan(1.5);
+  }, 60_000);
+
   it("never jumps while moving: skin goes no faster than the body carrying it", () => {
     // A spread of points all over the body is enough to see a joint flip.
     const some = Array.from({ length: Math.floor(n / 97) }, (_, i) => i * 97);

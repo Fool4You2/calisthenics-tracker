@@ -14,14 +14,16 @@ export const HOW_SESSIONS_WORK: string[] = [
 ];
 
 export const HELP = {
-  today: {
-    title: "Today",
+  home: {
+    title: "Home",
     points: [
-      "This page shows today's workout. Tap Start and follow it from top to bottom.",
+      "The top shows what day it is. A tick means you trained that day, and a circle means a workout is planned.",
+      "Below that is today's workout. Tap Start and follow it from top to bottom.",
       "Easy, Medium and Hard change how much you do today.",
       "The app picks the exercises from your goal, what you can do now and the equipment you have.",
       "On rest days, do nothing. Resting is when you get stronger.",
-      "Do you have your own workouts too? They show on their days, and calisthenics is planned around them. To change them, go to More, then Setup.",
+      "Under Your next steps, tap a skill to read what it is and what finishes the step.",
+      "Do you have your own workouts too? They show on their days, and calisthenics is planned around them. In Settings, under Your week, you choose if your week counts all of them or only calisthenics. To change them, go to More, then Setup.",
     ],
   },
   session: { title: "How a session works", points: HOW_SESSIONS_WORK },

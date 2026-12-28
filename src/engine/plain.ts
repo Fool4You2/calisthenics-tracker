@@ -1,8 +1,8 @@
 // Plain-language phrasing and simple motivation stats. Pure functions.
 import { STEP_PLAIN } from "../data/plain";
-import { toDay, weekStart } from "./dates";
+import { addDays, dayKeyOf, toDay, weekStart } from "./dates";
 import { inGoes } from "./progress";
-import type { Dose, Step } from "./types";
+import type { DayKey, Dose, Step } from "./types";
 
 /** A step's target in everyday words, e.g. "Hold it for 20 seconds, 3 times". */
 export function plainTarget(step: Step, bodyweightKg?: number, target = step.target): string {
@@ -64,6 +64,23 @@ export function readAmounts(f: { metric: Step["metric"]; sets: string; target: s
   return { sets: whole(sets) ?? 1, target: whole(target)!, altTarget: whole(alt), minAddedPctBW };
 }
 
+export interface WeekCell {
+  day: string;
+  key: DayKey;
+  /** Day of the month. */
+  date: number;
+  isToday: boolean;
+  state?: "done" | "planned";
+}
+
+/** This week from Monday to Sunday, for the row at the top of Home. */
+export function weekCells(today: string, trained: Set<string>, isPlanned: (day: string) => boolean): WeekCell[] {
+  return Array.from({ length: 7 }, (_, k) => {
+    const day = addDays(weekStart(today), k);
+    return { day, key: dayKeyOf(day), date: Number(day.slice(8)), isToday: day === today, state: trained.has(day) ? "done" : isPlanned(day) ? "planned" : undefined };
+  });
+}
+
 export interface WeekStreak {
   /** Weeks in a row that reached the session target. The week in progress counts once it's reached. */
   streak: number;
@@ -73,21 +90,22 @@ export interface WeekStreak {
   target: number;
 }
 
-export function weekStreak(entryDates: string[], today: string, target: number): WeekStreak {
+/** `target`: how many days a week, or a number for each week (by its Monday). */
+export function weekStreak(entryDates: string[], today: string, target: number | ((week: string) => number)): WeekStreak {
   const days = new Set(entryDates.map((d) => toDay(d)));
   const perWeek = new Map<string, number>();
   for (const d of days) perWeek.set(weekStart(d), (perWeek.get(weekStart(d)) ?? 0) + 1);
-  const goal = Math.max(1, target);
+  const goalOf = (week: string) => Math.max(1, typeof target === "number" ? target : target(week));
   const current = weekStart(today);
-  const metThisWeek = (perWeek.get(current) ?? 0) >= goal;
+  const metThisWeek = (perWeek.get(current) ?? 0) >= goalOf(current);
   let streak = metThisWeek ? 1 : 0;
   let wk = prevWeek(current);
-  while ((perWeek.get(wk) ?? 0) >= goal) {
+  while ((perWeek.get(wk) ?? 0) >= goalOf(wk)) {
     streak++;
     wk = prevWeek(wk);
   }
   const thisWeek = [...days].filter((d) => weekStart(d) === current && d <= today).sort();
-  return { streak, thisWeek, metThisWeek, target: goal };
+  return { streak, thisWeek, metThisWeek, target: goalOf(current) };
 }
 
 function prevWeek(monday: string): string {

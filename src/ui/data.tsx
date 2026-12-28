@@ -1,8 +1,8 @@
 // Live app data from IndexedDB plus everything the engine derives from it.
 import { useLiveQuery } from "dexie-react-hooks";
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { SKILLS } from "../data/skills";
-import { db, KV_GATE_MANUAL, KV_PROFILE, KV_SETTINGS } from "../db/db";
+import { db, KV_GATE_MANUAL, KV_OWN_DONE, KV_PROFILE, KV_SETTINGS } from "../db/db";
 import { latestBodyweight, weightOn } from "../engine/body";
 import { toDay } from "../engine/dates";
 import { aroundDay } from "../engine/dayChoice";
@@ -29,6 +29,8 @@ export interface AppData {
   settings: Settings;
   profile: Profile;
   gateManual: Record<string, boolean>;
+  /** Days a workout of their own was ticked off. */
+  ownDone: string[];
   progress: Record<string, StepProgress>;
   /** What progress is worked out with. */
   rules: ProgressContext;
@@ -53,6 +55,21 @@ export interface AppData {
 const SEED_ORDER = new Map(SKILLS.map((s, i) => [s.id, i]));
 const bySeedOrder = (a: Skill, b: Skill) => (SEED_ORDER.get(a.id) ?? 99) - (SEED_ORDER.get(b.id) ?? 99);
 
+/** Today's date, which moves on by itself when the app stays open overnight or is opened again the next day. */
+function useToday(): string {
+  const [today, setToday] = useState(() => toDay(new Date()));
+  useEffect(() => {
+    const check = () => setToday(toDay(new Date()));
+    const timer = setInterval(check, 30_000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, []);
+  return today;
+}
+
 function useAppDataRaw(): AppData | undefined {
   const skills = useLiveQuery(() => db.skills.toArray());
   const entries = useLiveQuery(() => db.entries.toArray());
@@ -63,7 +80,7 @@ function useAppDataRaw(): AppData | undefined {
   const gates = useLiveQuery(() => db.gates.toArray());
   const habits = useLiveQuery(() => db.habits.toArray());
   const kv = useLiveQuery(() => db.kv.toArray());
-  const today = toDay(new Date());
+  const today = useToday();
 
   return useMemo(() => {
     if (!skills || !entries || !overrides || !habitLogs || !body || !templates || !gates || !habits || !kv) return undefined;
@@ -72,6 +89,7 @@ function useAppDataRaw(): AppData | undefined {
     if (!settings) return undefined;
     const profile = (map.get(KV_PROFILE) as Profile) ?? {};
     const gateManual = (map.get(KV_GATE_MANUAL) as Record<string, boolean>) ?? {};
+    const ownDone = (map.get(KV_OWN_DONE) as string[]) ?? [];
     const sortedSkills = [...skills].sort(bySeedOrder);
     const bodyweightKg = latestBodyweight(body, profile.bodyweightKg);
     const rules: ProgressContext = {
@@ -113,6 +131,7 @@ function useAppDataRaw(): AppData | undefined {
       settings,
       profile,
       gateManual,
+      ownDone,
       progress,
       rules,
       stepById: new Map(sortedSkills.flatMap((s) => s.steps).map((s) => [s.id, s])),

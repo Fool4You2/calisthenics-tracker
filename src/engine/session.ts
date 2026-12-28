@@ -1,4 +1,5 @@
 // Builds a session for one person: from their goal, level, equipment, log, pain and chosen level of effort.
+import { fullBodyWarmUp, minutesOf, stretchesFor, wristWarmUp } from "../data/coach";
 import type { Around } from "./dayChoice";
 import { addDays, daysBetween, toDay } from "./dates";
 import { hurtLately, JOINTS, PAIN_WINDOW_DAYS, restOf } from "./pain";
@@ -71,9 +72,18 @@ export interface SessionItem extends Workload {
   eased?: "yesterday" | "tomorrow";
 }
 
+/** Where the minutes of a session go. They add up to its total. */
+export interface SessionTime {
+  fullBody: number;
+  wrists: number;
+  exercises: number;
+  stretches: number;
+}
+
 export interface Session {
   items: SessionItem[];
   minutes: number;
+  time: SessionTime;
   /** Trained hard yesterday, so push, pull and legs rest today. */
   lightDay: boolean;
   /** Joints with sharp or lasting pain that this session keeps the load off. */
@@ -188,8 +198,25 @@ export function painRules(skills: Skill[], entries: Entry[], today: string): Pai
   return { resting, barred, hurt };
 }
 
+/** Getting into position and noting the set down, and going over to the next exercise and reading what to do. */
+const PER_SET = 10, PER_EXERCISE = 60;
+/** How long one exercise takes. The rest timer runs after every set, on each side. */
 const seconds = (step: Step, d: Dose, rest: number) =>
-  d.sets * ((step.metric === "check" ? 60 : isHold(step) ? d.value + 5 : d.value * 3.5) * (isEachSide(step) ? 2 : 1) + rest);
+  PER_EXERCISE + d.sets * (isEachSide(step) ? 2 : 1) * ((step.metric === "check" ? 60 : isHold(step) ? d.value : d.value * 3.5) + PER_SET + rest);
+
+/** The whole session in minutes, rounded to five, and what that's made of. */
+function timeFor(items: SessionItem[], rest: number, bar: boolean, sore: Joint[]): { minutes: number; time: SessionTime } {
+  if (!items.length) return { minutes: 0, time: { fullBody: 0, wrists: 0, exercises: 0, stretches: 0 } };
+  const fullBody = minutesOf(fullBodyWarmUp({ bar, sore }));
+  const wrists = onHands(items) ? wristWarmUp(sore)?.minutes ?? 0 : 0;
+  const stretches = stretchesFor(sore).minutes;
+  const around = fullBody + wrists + stretches;
+  const minutes = Math.round((around + items.reduce((sum, i) => sum + seconds(i.step, i, rest), 0) / 60) / 5) * 5;
+  return { minutes, time: { fullBody, wrists, exercises: minutes - around, stretches } };
+}
+
+/** Does anything in it put weight on the hands? Then the wrists need warming up too. */
+export const onHands = (items: Pick<SessionItem, "step">[]) => items.some((i) => loadsJoint(i.step, "wrist"));
 
 export function buildSession(input: SessionInput): Session {
   const { skills, progress, entries, settings, intensity, today } = input;
@@ -349,8 +376,12 @@ export function buildSession(input: SessionInput): Session {
       if (!near || input.easyWeek || w.sets <= least) return { ...p, ...w };
       return { ...p, ...w, sets: w.sets - 1, eased: near };
     });
-  const work = items.reduce((sum, i) => sum + seconds(i.step, i, settings.restTimerSec), 0);
-  return { items, minutes: items.length ? Math.round((work / 60 + 10) / 5) * 5 : 0, lightDay, resting, leftOut: [...leftOut], spared: [...new Set(spared.filter((p) => around?.yesterday.includes(p.slot) && !chosen.includes(p)).map((p) => p.slot))] };
+  return { items, ...timeFor(items, settings.restTimerSec, eq.B === true, resting), lightDay, resting, leftOut: [...leftOut], spared: [...new Set(spared.filter((p) => around?.yesterday.includes(p.slot) && !chosen.includes(p)).map((p) => p.slot))] };
+}
+
+/** Where the time goes, in a few words. */
+export function timeText({ fullBody, wrists, exercises, stretches }: SessionTime): string {
+  return [`${fullBody} min full-body warm-up`, wrists && `${wrists} min wrists`, `${exercises} min exercises and rest`, `${stretches} min stretches`].filter(Boolean).join(", ");
 }
 
 /** What's being left out because of pain, and until when. */

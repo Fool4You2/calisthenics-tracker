@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { COACH_NOTES, mistakesFor, SKILL_MISTAKES, STEP_MISTAKES, WARMUP } from "../data/coach";
 import { SKILL_PLAIN, STEP_PLAIN } from "../data/plain";
 import { SKILLS } from "../data/skills";
-import { levelUpStatus, plainTarget, readAmounts, typedNumber, weekStreak, weightSummary } from "./plain";
+import { levelUpStatus, plainTarget, readAmounts, typedNumber, weekCells, weekStreak, weightSummary } from "./plain";
 import type { Step } from "./types";
 
 const step = (over: Partial<Step>): Step => ({
@@ -140,5 +140,18 @@ describe("amounts typed in for a step", () => {
     expect(typed({ sets: "x" })).toHaveProperty("problem");
     expect(typed({ altTarget: "1:30" })).toHaveProperty("problem");
     expect(typed({ metric: "check", target: "", sets: "" })).toEqual({ sets: 1, target: 1 });
+  });
+});
+
+describe("the week at the top of Home", () => {
+  const cells = weekCells("2026-12-30", new Set(["2026-12-28", "2026-12-30"]), (d) => d === "2026-12-30" || d === "2027-01-01");
+  it("runs from Monday to Sunday with the dates, also into a new month", () => {
+    expect(cells.map((c) => `${c.key} ${c.date}`)).toEqual(["Mon 28", "Tue 29", "Wed 30", "Thu 31", "Fri 1", "Sat 2", "Sun 3"]);
+  });
+  it("marks one day as today", () => {
+    expect(cells.filter((c) => c.isToday).map((c) => c.key)).toEqual(["Wed"]);
+  });
+  it("shows a day as trained rather than planned once it's done", () => {
+    expect(cells.map((c) => c.state)).toEqual(["done", undefined, "done", undefined, "planned", undefined, undefined]);
   });
 });

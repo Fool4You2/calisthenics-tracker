@@ -28,7 +28,7 @@ export function MoreScreen() {
       title: "The app",
       links: [
         { to: "/onboarding", title: "Setup", sub: settings.onboarded ? "Change your goal, your other workouts, equipment, level or days" : "Not finished yet" },
-        { to: "/settings", title: "Settings", sub: "Your week, your own plans, timers and backup" },
+        { to: "/settings", title: "Settings", sub: "Your week, bodyweight, your own plans, timers and backup" },
       ],
     },
   ];
@@ -84,7 +84,7 @@ export function CoachScreen() {
       <div className="mb-6 space-y-3">
         {WARMUP.map((part) => (
           <section key={part.title} className="rounded-2xl bg-surface p-4">
-            <h3 className="font-600">{part.title}</h3>
+            <h3 className="font-600">{part.title}<span className="font-400 text-mute">, about {part.minutes} minutes</span></h3>
             <p className="mb-2 text-sm text-mute">{part.why}</p>
             <ul className="space-y-2 text-sm">
               {part.moves.map((m) => (

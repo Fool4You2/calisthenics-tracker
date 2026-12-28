@@ -11,7 +11,9 @@ import { readPlan } from "../../engine/readPlan";
 import { computeProgress, isPassed } from "../../engine/progress";
 import { AUTO, DAY_SPREAD, levelsFrom, trainingFor } from "../../engine/session";
 import { DAYS, type DayKey, type Equipment, type Override, type Priority, type Profile } from "../../engine/types";
-import { chooseGoal, clearOverride, logBodyweight, saveProfile, saveSettings, setOverride } from "../actions";
+import { chooseGoal, clearOverride, logBodyweight, saveProfile, saveSettings, setOverride, setTrackAll } from "../actions";
+import { countDays } from "../../engine/week";
+import { TrackChoice } from "../components/TrackChoice";
 import { GoalPicker, isGoalSet } from "../components/GoalPicker";
 import { blankWorkout, DayPicker, isComplete, PhotoPicker, PlanEditor, type Photo } from "../components/PlanPhotos";
 import { Button, cx, Field, IntensityPicker, Page, Panel } from "../components/ui";
@@ -60,6 +62,7 @@ export function OnboardingScreen() {
   const [workouts, setWorkouts] = useState(settings.otherWorkouts ?? []);
   const [found, setFound] = useState<boolean>(); // whether the photos had workouts in them
   const [guessedDays, setGuessedDays] = useState(false);
+  const [trackAll, setTrack] = useState(settings.trackAll);
   const [unread, setUnread] = useState<DayKey[]>([]);
   /** Days for calisthenics, for people with other workouts. Nothing is picked for them. */
   const [chosen, setChosen] = useState<DayKey[]>(settings.otherWorkouts?.length ? DAYS.filter((d) => settings.schedule[d] === AUTO) : []);
@@ -130,6 +133,7 @@ export function OnboardingScreen() {
     const saved = Object.fromEntries(DAYS.map((d) => [d,
       others.length ? (own[d] === AUTO && data.templates.some((t) => t.id === schedule[d]) ? schedule[d] : own[d]) : own[d] === OTHER ? "rest" : own[d]])) as typeof schedule;
     await saveSettings({ equipment, schedule: saved, intensity, dayIntensity: undefined, worksOut: !!works, otherWorkouts: others });
+    if (others.length && trackAll !== undefined) await setTrackAll(trackAll);
 
     const overrides: Override[] = await db.overrides.toArray();
     const progress = computeProgress(skills, data.entries, overrides, { achieveAfterCleanSessions: settings.achieveAfterCleanSessions, bodyweightKg: bw });
@@ -220,6 +224,12 @@ export function OnboardingScreen() {
             <p className="mb-2 font-600">How hard should calisthenics be?</p>
             <IntensityPicker value={intensity} onChange={setIntensity} />
           </Panel>
+          {countDays({ schedule: scheduleWith(chosen, workouts) }, []).own > 0 && (
+            <Panel className="mt-4">
+              <p className="mb-3 font-600">Which workouts should your week count?</p>
+              <TrackChoice schedule={scheduleWith(chosen, workouts)} plans={[]} value={trackAll} onChange={setTrack} />
+            </Panel>
+          )}
           <p className="mt-4 text-sm text-mute">Training guidance only, not medical advice. Sharp pain means stop and see a doctor or physiotherapist.</p>
         </div>
       )}
@@ -293,7 +303,7 @@ export function OnboardingScreen() {
           <Panel>
             <p className="mb-2 font-600">How hard?</p>
             <IntensityPicker value={intensity} onChange={setIntensity} />
-            <p className="mt-2 text-sm text-mute">You can change this for any single day on Today. Whatever you pick, the app goes up or down with how you do.</p>
+            <p className="mt-2 text-sm text-mute">You can change this for any single day on Home. Whatever you pick, the app goes up or down with how you do.</p>
           </Panel>
           <p className="mt-4 text-sm text-mute">Training guidance only, not medical advice. Sharp pain means stop and see a doctor or physiotherapist.</p>
         </div>

@@ -17,6 +17,8 @@ const ELITE = [
 
 export function WelcomeScreen() {
   const { settings } = useApp();
+  // Someone who hid the setup reminder isn't sent back into setup every time either.
+  const goIn = settings.onboarded || settings.setupHidden;
   return (
     <div className="mx-auto max-w-[480px] px-4 pb-40">
       <h1 className="num pt-safe text-[3.25rem] font-700 leading-[0.95] tracking-tight text-balance">
@@ -36,8 +38,8 @@ export function WelcomeScreen() {
       </ul>
       <div className="pb-safe fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/95 pt-3 backdrop-blur">
         <div className="mx-auto max-w-[480px] px-4 pb-2">
-          <LinkButton to={settings.onboarded ? "/" : "/onboarding"} variant="primary" className="w-full !min-h-14 text-lg">
-            {settings.onboarded ? "Open my training" : "Get started"}
+          <LinkButton to={goIn ? "/" : "/onboarding"} variant="primary" className="w-full !min-h-14 text-lg">
+            {goIn ? "Open my training" : "Get started"}
           </LinkButton>
           {!settings.onboarded && <a href={href("/settings/data")} className="flex min-h-11 items-center justify-center text-sm font-600 text-mute">I have a backup</a>}
         </div>

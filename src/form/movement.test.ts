@@ -37,6 +37,31 @@ describe("a body moving", () => {
     }
   }, 30_000);
 
+  it("only bends ankles the way they go: toes toward the shin, or pointed, but never up behind the calf", () => {
+    for (const [id, a] of moves) {
+      if (a.view === "front") continue;
+      const tl = timeline(a);
+      for (let i = 0; i <= STEPS; i++) {
+        const t = (tl.total * i) / STEPS;
+        const g = tl.at(t).body.angles;
+        for (const f of [turn(g.foot - g.sh), turn(g.foot2 - g.sh2)]) {
+          expect(f, `${id} ankle at ${t.toFixed(2)}s`).toBeGreaterThan(-140); // up on the toes
+          expect(f, `${id} ankle at ${t.toFixed(2)}s`).toBeLessThan(25);
+        }
+      }
+    }
+  }, 30_000);
+
+  it("stands the soles flat on the wall in the plank with the feet up it, toes down", () => {
+    const { frames, props } = FORM.HS0b;
+    const wall = props!.find((p) => p.kind === "wall") as { x: number };
+    const b = resolve(frames[0].p).body;
+    expect(b.toe[1]).toBeGreaterThan(b.ankle[1] + 10); // down is up in numbers here
+    expect(b.toe[0]).toBeCloseTo(b.ankle[0], 0);
+    // As far from the wall as an ankle is from the floor when standing.
+    expect(b.ankle[0] - wall.x).toBeCloseTo(8.8, 0);
+  });
+
   it("never swings a leg through the body on the way between positions", () => {
     for (const [id, a] of moves) {
       if (a.view === "front") continue;

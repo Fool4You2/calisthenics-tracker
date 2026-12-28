@@ -170,6 +170,12 @@ export interface Settings {
   /** Their usual week of other workouts, including any on days now given to calisthenics. */
   otherWorkouts?: OtherWorkout[];
   onboarded: boolean;
+  /** Count every workout in the week, their own ones too, instead of only calisthenics. Not set until asked. */
+  trackAll?: boolean;
+  /** The day they chose that. */
+  trackAllSince?: string;
+  /** Said no to the reminder on Home to finish setting up. */
+  setupHidden?: boolean;
 }
 
 export type Muscle = "chest" | "shoulders" | "triceps" | "back" | "biceps" | "legs" | "core" | "cardio";

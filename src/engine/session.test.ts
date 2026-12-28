@@ -4,7 +4,7 @@ import { defaultSettings } from "../data/startingState";
 import { addDays } from "./dates";
 import { goalChoices } from "./goal";
 import { computeProgress, isPassed } from "./progress";
-import { buildSession, canDo, habitWaits, levelsFrom, leftOutText, painRules, restingText, slotOf, trainingFor, type Session } from "./session";
+import { buildSession, canDo, habitWaits, levelsFrom, leftOutText, painRules, restingText, slotOf, timeText, trainingFor, type Session } from "./session";
 import type { EndGoal, Entry, Equipment, Feel, Intensity, Override, PainFlag, Skill } from "./types";
 import { workload } from "./workload";
 
@@ -38,6 +38,39 @@ const ids = (s: Session) => s.items.map((i) => i.step.id);
 
 const beginner = { goal: goalOf("HS") };
 const athlete = { goal: goalOf("PL"), numbers: { pushUps: 40, pullUps: 15, dips: 20, squats: 50, plankS: 120, wallHandstandS: 60 }, equipment: ALL };
+
+describe("how long a session takes", () => {
+  const level = { goal: goalOf("HS") };
+  it("counts a full-body warm-up, the wrists on top of it, the exercises and the stretches", () => {
+    const s = person(level).session();
+    expect(s.time).toMatchObject({ fullBody: 10, wrists: 5, stretches: 4 });
+    expect(s.minutes).toBe(s.time.fullBody + s.time.wrists + s.time.exercises + s.time.stretches);
+  });
+  it("leaves room for every set, its rest, and moving on to the next exercise", () => {
+    for (const who of [beginner, athlete]) {
+      const s = person(who).session();
+      const least = s.items.reduce((n, i) => n + 45 + i.sets * 90, 0) / 60;
+      expect(s.time.exercises).toBeGreaterThan(least);
+      expect(s.time.exercises).toBeLessThan(least * 2.2);
+    }
+  });
+  it("has no wrist time when nothing puts weight on the hands", () => {
+    const hurt: Entry = { stepId: "PU1", date: "2026-12-20", sets: [{ value: 5, clean: true }], pain: [{ joint: "wrist", level: 3 }] };
+    const s = person(level).session([hurt]);
+    expect(s.items.length).toBeGreaterThan(0);
+    expect(s.time.wrists).toBe(0);
+  });
+  it("says where the minutes go, without a part that isn't there", () => {
+    expect(timeText({ fullBody: 10, wrists: 5, exercises: 36, stretches: 4 })).toBe("10 min full-body warm-up, 5 min wrists, 36 min exercises and rest, 4 min stretches");
+    expect(timeText({ fullBody: 8, wrists: 0, exercises: 20, stretches: 2 })).toBe("8 min full-body warm-up, 20 min exercises and rest, 2 min stretches");
+  });
+  it("takes no time when there's nothing safe to do", () => {
+    const sets = [{ value: 5, clean: true }];
+    const all = person(level).session([{ stepId: "PU1", date: "2026-12-20", sets, pain: (["wrist", "elbow", "shoulder", "other"] as const).map((joint) => ({ joint, level: 3 as const })) }]);
+    if (!all.items.length) expect(all.minutes).toBe(0);
+    else expect(all.minutes).toBeGreaterThan(0);
+  });
+});
 
 describe("a session built for one person", () => {
   it("starts someone who has never trained at the first steps", () => {

@@ -178,75 +178,97 @@ export function mistakesFor(stepId: string, skillId: string, max = 4): string[] 
 
 export interface WarmupPart {
   title: string;
+  /** About how long it takes, with time to change position. */
+  minutes: number;
   why: string;
   moves: { name: string; how: string }[];
 }
 
-/** A typical warm-up. Quiet moves that rehearse the work without tiring you. */
-export const WARMUP: WarmupPart[] = [
-  {
-    title: "Wrists (5 to 10 minutes)",
-    why: "Do this before anything where your hands carry your weight, even if your wrists feel fine.",
-    moves: [
-      { name: "Wrist circles", how: "Hands on the floor, rock gently in a slow circle. 10 each way." },
-      { name: "Palm rocks", how: "On hands and knees, rock forward and back over your hands. Do it with fingers forward, then turned out to the sides. 10 slow rocks each." },
-      { name: "Lean and hold", how: "Lean gently onto your palms, then onto the backs of your hands. Hold each for 10 to 15 seconds. Never force it." },
-      { name: "Finger lifts", how: "On hands and knees, press your palms down and lift one finger at a time. 5 to 10." },
-    ],
-  },
-  {
-    title: "Shoulders",
-    why: "Wakes up the muscles that hold your shoulders in the right place.",
-    moves: [
-      { name: "Arm circles", how: "Big, slow circles forwards and backwards. 10 each way." },
-      { name: "Shoulder push-ups", how: "In a plank with straight arms, push the floor away to round your upper back, then let your chest sink between your arms. 10." },
-      { name: "Shoulder pulls", how: "Hang from a bar and pull your shoulders down without bending your arms. 8 to 10." },
-    ],
-  },
-  {
-    title: "Body line",
-    why: "Teaches the tight, straight body shape every skill needs.",
-    moves: [
-      { name: "Hollow body hold", how: "Lie on your back, press your lower back into the floor, lift arms and legs a little. 2 holds of 20 to 30 seconds." },
-      { name: "Hip lifts (glute bridge)", how: "Lie on your back, knees bent, lift your hips and squeeze your bottom. 10." },
-      { name: "Hang from a bar", how: "Just hang, with your shoulders pulled down. 20 to 30 seconds." },
-    ],
-  },
-];
+const GET_WARM: WarmupPart = {
+  title: "Get warm",
+  minutes: 3,
+  why: "Gets your blood moving, so everything after it feels easier.",
+  moves: [{ name: "March on the spot", how: "An easy pace, swinging your arms, for 2 to 3 minutes. Jog on the spot if you like." }],
+};
 
-const LEG_WARMUP: WarmupPart = {
+const LEGS: WarmupPart = {
   title: "Legs and hips",
-  why: "Gets your knees and hips moving before squats.",
+  minutes: 2,
+  why: "Gets your knees and hips moving, also on days without leg exercises.",
   moves: [
     { name: "Easy squats", how: "Bend your knees and stand back up, only as low as feels easy. 10 slow ones." },
     { name: "Leg swings", how: "Hold on to a wall and swing one leg gently forward and back. 10 on each leg." },
   ],
 };
 
-const EASY_WARMUP: WarmupPart = {
-  title: "Get warm",
-  why: "Gets your blood moving without loading anything sore.",
-  moves: [{ name: "March on the spot", how: "An easy pace, for 2 to 3 minutes." }],
+const BODY_LINE: WarmupPart = {
+  title: "Body line",
+  minutes: 3,
+  why: "Teaches the tight, straight body shape every skill needs.",
+  moves: [
+    { name: "Hollow body hold", how: "Lie on your back, press your lower back into the floor, lift arms and legs a little. 2 holds of 20 seconds. Keep your knees bent if that's too hard." },
+    { name: "Hip lifts (glute bridge)", how: "Lie on your back, knees bent, lift your hips and squeeze your bottom. 10." },
+    { name: "Hang from a bar", how: "Just hang, with your shoulders pulled down. 20 to 30 seconds." },
+  ],
 };
 
-/** A warm-up for one session: only the parts it needs, nothing that needs a bar if there isn't one, and nothing that loads a sore joint. */
-export function warmUpFor(o: { hands: boolean; legs: boolean; bar: boolean; sore?: Joint[] }): WarmupPart[] {
-  const sore = new Set(o.sore);
-  const arms = sore.has("wrist") || sore.has("elbow") || sore.has("shoulder");
+const SHOULDERS: WarmupPart = {
+  title: "Shoulders",
+  minutes: 2,
+  why: "Wakes up the muscles that hold your shoulders in the right place.",
+  moves: [
+    { name: "Arm circles", how: "Big, slow circles forwards and backwards. 10 each way." },
+    { name: "Shoulder push-ups", how: "In a plank with straight arms, push the floor away to round your upper back, then let your chest sink between your arms. 10." },
+    { name: "Shoulder pulls", how: "Hang from a bar and pull your shoulders down without bending your arms. 8 to 10." },
+  ],
+};
+
+const WRISTS: WarmupPart = {
+  title: "Wrists",
+  minutes: 5,
+  why: "Do this before anything where your hands carry your weight, even if your wrists feel fine.",
+  moves: [
+    { name: "Wrist circles", how: "Hands on the floor, rock gently in a slow circle. 10 each way." },
+    { name: "Palm rocks", how: "On hands and knees, rock forward and back over your hands. Do it with fingers forward, then turned out to the sides. 10 slow rocks each." },
+    { name: "Lean and hold", how: "Lean gently onto your palms, then onto the backs of your hands. Hold each for 10 to 15 seconds. Never force it." },
+    { name: "Finger lifts", how: "On hands and knees, press your palms down and lift one finger at a time. 5 to 10." },
+  ],
+};
+
+/** The whole warm-up, in order: first the full body, then the wrists. Quiet moves that rehearse the work without tiring you. */
+export const WARMUP: WarmupPart[] = [GET_WARM, LEGS, BODY_LINE, SHOULDERS, WRISTS];
+
+export const minutesOf = (parts: WarmupPart[]) => parts.reduce((sum, p) => sum + p.minutes, 0);
+
+const soreArms = (sore: Joint[]) => sore.some((j) => j !== "other");
+
+/** The full-body warm-up, without what needs a bar if there isn't one, and without what loads a sore joint. */
+export function fullBodyWarmUp(o: { bar: boolean; sore?: Joint[] }): WarmupPart[] {
+  const sore = o.sore ?? [];
   const off = [
-    ...(!o.bar || sore.has("elbow") || sore.has("shoulder") ? [/hang from a bar/i] : []),
-    ...(arms ? [/plank/i] : []),
-    ...(sore.has("shoulder") ? [/arm circles/i] : []),
+    ...(!o.bar || sore.includes("elbow") || sore.includes("shoulder") ? [/hang from a bar/i] : []),
+    ...(soreArms(sore) ? [/plank/i] : []),
+    ...(sore.includes("shoulder") ? [/arm circles/i] : []),
   ];
-  const parts = [...(o.hands && !arms ? [WARMUP[0]] : []), WARMUP[1], ...(o.legs ? [LEG_WARMUP] : [])]
-    .map((p) => ({ ...p, title: p.title.replace(/ \(.*\)$/, ""), moves: p.moves.filter((m) => !off.some((r) => r.test(`${m.name} ${m.how}`))) }))
+  // "Other" can be a knee, the back or the neck, so then only the gentlest parts are left.
+  return (sore.includes("other") ? [GET_WARM, SHOULDERS] : [GET_WARM, LEGS, BODY_LINE, SHOULDERS])
+    .map((p) => ({ ...p, moves: p.moves.filter((m) => !off.some((r) => r.test(`${m.name} ${m.how}`))) }))
     .filter((p) => p.moves.length);
-  return parts.length ? parts : [EASY_WARMUP];
+}
+
+/** The wrist warm-up that comes after it. It leans on the hands, so not with sore arms. */
+export const wristWarmUp = (sore: Joint[] = []): WarmupPart | undefined => (soreArms(sore) ? undefined : WRISTS);
+
+/** Both together. `hands`: the workout puts weight on the hands. */
+export function warmUpFor(o: { hands: boolean; bar: boolean; sore?: Joint[] }): WarmupPart[] {
+  const wrists = o.hands ? wristWarmUp(o.sore) : undefined;
+  return [...fullBodyWarmUp(o), ...(wrists ? [wrists] : [])];
 }
 
 /** Gentle stretches for the end of a session. */
 export const STRETCHES: WarmupPart = {
   title: "Stretches",
+  minutes: 4,
   why: "Move slowly to a gentle stretch and breathe. It should never hurt.",
   moves: [
     { name: "Wrists", how: "Hold one arm out straight and gently pull your fingers back with the other hand. 20 seconds on each side." },
@@ -259,7 +281,8 @@ export const STRETCHES: WarmupPart = {
 /** The stretches, without the ones that pull on a sore joint. */
 export function stretchesFor(sore: Joint[] = []): WarmupPart {
   const off = [...(sore.includes("wrist") || sore.includes("elbow") ? ["Wrists"] : []), ...(sore.includes("elbow") || sore.includes("shoulder") ? ["Chest"] : [])];
-  return { ...STRETCHES, moves: STRETCHES.moves.filter((m) => !off.includes(m.name)) };
+  const moves = STRETCHES.moves.filter((m) => !off.includes(m.name));
+  return { ...STRETCHES, moves, minutes: moves.length };
 }
 
 export interface CoachNote {

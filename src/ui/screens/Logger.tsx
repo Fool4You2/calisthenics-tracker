@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dayKeyOf } from "../../engine/dates";
-import { STARTING_EASIER, stretchesFor, warmUpFor, type WarmupPart } from "../../data/coach";
+import { STARTING_EASIER, fullBodyWarmUp, minutesOf, stretchesFor, warmUpFor, wristWarmUp, type WarmupPart } from "../../data/coach";
 import { HOW_SESSIONS_WORK } from "../../data/help";
 import { STEP_PLAIN } from "../../data/plain";
 import { EQUIPMENT_LABELS } from "../../data/skills";
@@ -8,9 +8,10 @@ import { goalView } from "../../engine/goal";
 import { neighboursOf } from "../../engine/ladder";
 import { doseText, levelUpStatus } from "../../engine/plain";
 import { bestValue, computeProgress, didHurt, easierStep, inGoes, isEarned, isPassed, nextUp } from "../../engine/progress";
-import { AUTO, canDo, changeText, easedText, whyText, type PainRules } from "../../engine/session";
+import { AUTO, canDo, changeText, easedText, onHands, whyText, type PainRules } from "../../engine/session";
 import type { Feel, Joint, Metric, SetRecord, Side, Step } from "../../engine/types";
 import { workload } from "../../engine/workload";
+import { firstWorkoutNow } from "../../engine/week";
 import { markHabit, saveEntries, setFeel } from "../actions";
 import {
   addItem, COULD_NOT, DRAFT_KEY, entriesFrom, gaveUp, hurts, isFinished, loadDraft, painNow, resume, savedAt, setsDone, soreNow, swapItem, switchForm, toSave,
@@ -45,25 +46,34 @@ function itemForStep(data: AppData, stepId: string, metric?: Metric, easyWeek = 
 /** Today's session, as built for this person, with its warm-up and stretches. */
 function builtItems(data: AppData): DraftItem[] {
   const { items } = data.session;
-  const slots = new Set(items.map((i) => i.slot));
+  const sore = data.pain.resting;
+  const body = fullBodyWarmUp({ bar: data.settings.equipment.B === true, sore });
+  const wrists = onHands(items) ? wristWarmUp(sore) : undefined;
+  const stretches = stretchesFor(sore);
   const goal = goalView(data.settings.endGoal, data.skills, data.progress)?.label;
   const blank = { sets: [], pain: [], done: false };
   return [
-    {
-      key: uid(), label: "Warm-up", prescription: "5 to 10 minutes", habitId: slots.has("push") || slots.has("balance") ? "PREP1" : undefined, ...blank,
-      parts: warmUpFor({ hands: slots.has("push") || slots.has("balance"), legs: slots.has("legs"), bar: data.settings.equipment.B === true, sore: data.pain.resting }),
-    },
+    { key: uid(), label: "Full-body warm-up", prescription: `about ${minutesOf(body)} minutes`, parts: body, ...blank },
+    ...(wrists ? [{ key: uid(), label: "Wrist warm-up", prescription: `about ${wrists.minutes} minutes`, habitId: "PREP1", parts: [wrists], ...blank }] : []),
     ...items.map((i) => ({
       key: uid(), stepId: i.step.id, label: i.step.name, metric: i.step.metric, plan: { sets: i.sets, value: i.value },
       why: [whyText(i, goal, EQUIPMENT_LABELS), easedText(i)].filter(Boolean).join(". "), change: changeText(i), ...blank,
     })),
-    { key: uid(), label: "Stretches", prescription: "about 3 minutes", parts: [stretchesFor(data.pain.resting)], ...blank },
+    { key: uid(), label: "Stretches", prescription: `about ${stretches.minutes} minutes`, parts: [stretches], ...blank },
   ];
 }
 
 /** Warm-ups and stretches in people's own plans open into the moves too. */
-function partsFor(data: AppData, label: string): WarmupPart[] | undefined {
-  if (/warm-?up/i.test(label)) return warmUpFor({ hands: true, legs: false, bar: data.settings.equipment.B === true, sore: data.pain.resting });
+function partsFor(data: AppData, label: string, plan: string[]): WarmupPart[] | undefined {
+  const o = { bar: data.settings.equipment.B === true, sore: data.pain.resting };
+  if (/wrist.*warm-?up/i.test(label)) {
+    const wrists = wristWarmUp(o.sore);
+    // In a plan with no other warm-up, the shoulders come along with the wrists.
+    const alone = !plan.some((x) => x !== label && /warm-?up/i.test(x));
+    return wrists ? [wrists, ...(alone ? fullBodyWarmUp(o).filter((p) => p.title === "Shoulders") : [])] : fullBodyWarmUp(o);
+  }
+  if (/full.body warm-?up/i.test(label)) return fullBodyWarmUp(o);
+  if (/warm-?up/i.test(label)) return warmUpFor({ ...o, hands: true });
   return /stretch/i.test(label) ? [stretchesFor(data.pain.resting)] : undefined;
 }
 
@@ -112,7 +122,7 @@ export function LoggerScreen({ stepId, templateId }: { stepId?: string; template
           metric: i.stepId ? data.stepById.get(i.stepId)?.metric ?? i.metric : undefined,
           prescription: i.prescription,
           habitId: i.habitId,
-          parts: i.stepId ? undefined : partsFor(data, i.exercise),
+          parts: i.stepId ? undefined : partsFor(data, i.exercise, tpl.items.map((x) => x.exercise)),
           sets: [],
           pain: [],
           done: false,
@@ -206,14 +216,16 @@ function OldWorkout({ draft, onSave, onContinue, onDelete }: { draft: Draft; onS
 }
 
 function StartView({ onStart }: { onStart: (tpl?: string) => void }) {
-  const { templates, settings, today, session } = useApp();
+  const { templates, settings, today, session, entries } = useApp();
   const todays = settings.schedule[dayKeyOf(today)];
+  const resting = (!todays || todays === "rest") && !firstWorkoutNow({ settings, plans: templates.map((t) => t.id), trained: entries.length > 0, today });
   const big = "block w-full rounded-2xl p-4 text-left";
   return (
     <Page title="Start a workout" help="session">
+      {resting && <p className="mb-4 text-mute">Today is a rest day. You can still train if you feel fresh.</p>}
       {session.items.length > 0 && (
         <button onClick={() => onStart(AUTO)} className={cx(big, "mb-6 bg-amber text-bg")}>
-          <span className="num block text-2xl font-600">Today's workout</span>
+          <span className="num block text-2xl font-600">{resting ? "Train anyway" : "Today's workout"}</span>
           <span className="text-sm text-bg/80">Built for you: {session.items.length} exercises, about {session.minutes} minutes</span>
         </button>
       )}
@@ -603,7 +615,7 @@ function ExerciseItem({
             </div>
           )}
           {weighted && metric !== "check" && (
-            <Field label="Extra weight (kg)" hint={step?.minAddedPctBW && data.bodyweightKg ? `Aim for ${((step.minAddedPctBW / 100) * data.bodyweightKg).toFixed(1)} kg extra: ${step.minAddedPctBW}% of your ${data.bodyweightKg} kg` : step?.minAddedPctBW ? `Aim for ${step.minAddedPctBW}% of your body weight. Save your weight on Today first, or the app can't tell if you reached it.` : undefined}>
+            <Field label="Extra weight (kg)" hint={step?.minAddedPctBW && data.bodyweightKg ? `Aim for ${((step.minAddedPctBW / 100) * data.bodyweightKg).toFixed(1)} kg extra: ${step.minAddedPctBW}% of your ${data.bodyweightKg} kg` : step?.minAddedPctBW ? `Aim for ${step.minAddedPctBW}% of your body weight. Save your weight in Settings first, or the app can't tell if you reached it.` : undefined}>
               <input inputMode="decimal" value={kg} onChange={(e) => setKg(e.target.value)} placeholder="0" className="mt-3" />
             </Field>
           )}
@@ -853,7 +865,7 @@ function SummaryView({ summary, onClose }: { summary: Summary; onClose: () => vo
         <p className="mb-6">Saved. No new records today, and that's normal: steady sessions at good form are what move you up.</p>
       )}
       <div className="flex gap-2">
-        <LinkButton to="/" variant="primary" className="flex-1">Back to today</LinkButton>
+        <LinkButton to="/" variant="primary" className="flex-1">Back to Home</LinkButton>
         <Button onClick={onClose} className="flex-1">Log another</Button>
       </div>
     </Page>

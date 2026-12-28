@@ -1,5 +1,5 @@
 // All writes go through here.
-import { db, getKV, KV_GATE_MANUAL, KV_PROFILE, KV_SETTINGS, setKV, updateSettings } from "../db/db";
+import { db, getKV, KV_GATE_MANUAL, KV_OWN_DONE, KV_PROFILE, KV_SETTINGS, setKV, updateSettings } from "../db/db";
 import { toDay } from "../engine/dates";
 import { trainingFor } from "../engine/session";
 import type { DayKey, EndGoal, Entry, Feel, Intensity, Override, Priority, Profile, Settings, Skill, Status, Step, StepProgress } from "../engine/types";
@@ -143,3 +143,18 @@ export async function saveProfile(patch: Partial<Profile>) {
 }
 
 export const saveSettings = (patch: Partial<Settings>) => updateSettings(patch);
+
+/** Tick someone's own workout off for a day, or take the tick back. */
+export async function toggleOwnDone(day: string) {
+  await db.transaction("rw", db.kv, async () => {
+    const days = (await getKV<string[]>(KV_OWN_DONE)) ?? [];
+    await setKV(KV_OWN_DONE, days.includes(day) ? days.filter((d) => d !== day) : [...days, day]);
+  });
+}
+
+/** Count every workout in the week, or only calisthenics. */
+export async function setTrackAll(all: boolean, today = toDay(new Date())) {
+  const cur = await getKV<Settings>(KV_SETTINGS);
+  if (cur?.trackAll === all) return;
+  await saveSettings({ trackAll: all, trackAllSince: all ? today : undefined });
+}
